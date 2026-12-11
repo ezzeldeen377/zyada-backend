@@ -207,7 +207,7 @@ class StoreLogic
                     $query->where('modules.id', config('module.current_module_data')['id']);
                 })->module(config('module.current_module_data')['id']);
                 if(!config('module.current_module_data')['all_zone_service']) {
-                    $zone_id = is_array($zone_id) ? $zone_id : (json_decode($zone_id, true) ?? []);
+                    $zone_id = Helpers::format_zone_id($zone_id);
                     $query->whereIn('zone_id', $zone_id);
                 }
             })
@@ -286,7 +286,7 @@ class StoreLogic
                     $query->where('modules.id', config('module.current_module_data')['id']);
                 })->module(config('module.current_module_data')['id']);
                 if(!config('module.current_module_data')['all_zone_service']) {
-                    $zone_id = is_array($zone_id) ? $zone_id : (json_decode($zone_id, true) ?? []);
+                    $zone_id = Helpers::format_zone_id($zone_id);
                     $query->whereIn('zone_id', $zone_id);
                 }
             })
@@ -474,7 +474,7 @@ class StoreLogic
                     $query->where('modules.id', config('module.current_module_data')['id']);
                 })->module(config('module.current_module_data')['id']);
                 if(!config('module.current_module_data')['all_zone_service']) {
-                    $zone_id = is_array($zone_id) ? $zone_id : (json_decode($zone_id, true) ?? []);
+                    $zone_id = Helpers::format_zone_id($zone_id);
                     $query->whereIn('zone_id', $zone_id);
                 }
             })
@@ -811,7 +811,7 @@ class StoreLogic
                     $query->where('modules.id', config('module.current_module_data')['id']);
                 })->module(config('module.current_module_data')['id']);
                 if(!config('module.current_module_data')['all_zone_service']) {
-                    $zone_id = is_array($zone_id) ? $zone_id : (json_decode($zone_id, true) ?? []);
+                    $zone_id = Helpers::format_zone_id($zone_id);
                     $query->whereIn('zone_id', $zone_id);
                 }
             })
@@ -909,7 +909,7 @@ class StoreLogic
                     $query->where('modules.id', config('module.current_module_data')['id']);
                 })->module(config('module.current_module_data')['id']);
                 if(!config('module.current_module_data')['all_zone_service']) {
-                    $zone_id = is_array($zone_id) ? $zone_id : (json_decode($zone_id, true) ?? []);
+                    $zone_id = Helpers::format_zone_id($zone_id);
                     $query->whereIn('zone_id', $zone_id);
                 }
             })
