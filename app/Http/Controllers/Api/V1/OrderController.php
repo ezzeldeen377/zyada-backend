@@ -609,7 +609,7 @@ class OrderController extends Controller
         $longitude = $request->header('longitude') ?? 0;
         $latitude = $request->header('latitude') ?? 0;
 
-        $zone_id = json_decode($request->header('zoneId'), true);
+        $zone_id = Helpers::format_zone_id($request->header('zoneId'));
         $data = Store::withOpen($longitude, $latitude)->wherehas('orders', function ($q) use ($request) {
             $q->where('user_id', $request->user()->id)->where('is_guest', 0)->latest();
         })
