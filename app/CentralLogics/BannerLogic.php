@@ -5,18 +5,18 @@ namespace App\CentralLogics;
 use App\Models\Banner;
 use App\Models\Item;
 use App\Models\Store;
-use Illuminate\Support\Facades\Cache;
+use App\Support\ApiCache;
 
 class BannerLogic
 {
     public static function get_banners($zone_id, $featured = false)
     {
-        $zone_id_arr = is_array($zone_id) ? $zone_id : (json_decode($zone_id, true) ?? []);
+        $zone_id_arr = Helpers::format_zone_id($zone_id);
         $moduleData = config('module.current_module_data');
         $moduleId = isset($moduleData['id']) ? $moduleData['id'] : 'default';
-        $cacheKey = 'banners_' . md5((is_array($zone_id) ? implode('_', $zone_id) : $zone_id) . '_' . ($featured ? 'featured' : 'non_featured') . '_' . $moduleId);
+        $cacheSuffix = 'formatted_' . implode(',', $zone_id_arr) . '_' . ($featured ? '1' : '0') . '_' . $moduleId . '_' . app()->getLocale();
 
-        $banners = Cache::remember($cacheKey, now()->addMinutes(20), function () use ($zone_id_arr, $featured,$moduleId) {
+        return ApiCache::remember('banners', $cacheSuffix, 600, function () use ($zone_id_arr, $featured, $moduleId) {
             $banners = Banner::active()
                 ->when($featured, function ($query) {
                     $query->featured();
@@ -34,80 +34,80 @@ class BannerLogic
 
             if (config('module.current_module_data')) {
                 $banners = $banners->whereHas('zone.modules', function ($query) use ($moduleId) {
-                    $query->where('modules.id',$moduleId);
-                }) ->module($moduleId);
+                    $query->where('modules.id', $moduleId);
+                })->module($moduleId);
             }
 
-               return  $banners = $banners->get();
-        });
-
-        $data = [];
-        foreach ($banners??[] as $banner) {
-            if ($banner->type == 'store_wise') {
-                $store = Store::active()
-                    ->when(config('module.current_module_data'), function ($query) {
-                        $query->whereHas('zone.modules', function ($query) {
-                            $query->where('modules.id', config('module.current_module_data')['id']);
-                        });
-                    })
-                    ->find($banner->data);
-                if ($store) {
+            $banners = $banners->get();
+            $data = [];
+            foreach ($banners ?? [] as $banner) {
+                if ($banner->type == 'store_wise') {
+                    $store = Store::active()
+                        ->when(config('module.current_module_data'), function ($query) {
+                            $query->whereHas('zone.modules', function ($query) {
+                                $query->where('modules.id', config('module.current_module_data')['id']);
+                            });
+                        })
+                        ->find($banner->data);
+                    if ($store) {
+                        $data[] = [
+                            'id' => $banner->id,
+                            'title' => $banner->title,
+                            'type' => $banner->type,
+                            'image' => $banner->image,
+                            'link' => null,
+                            'store' => $store ? Helpers::store_data_formatting($store, false) : null,
+                            'item' => null,
+                            'image_full_url' => $banner->image_full_url,
+                        ];
+                    }
+                }
+                if ($banner->type == 'item_wise') {
+                    $item = Item::active()
+                        ->when(config('module.current_module_data'), function ($query) use ($zone_id_arr) {
+                            $query->whereHas('module.zones', function ($query) use ($zone_id_arr) {
+                                $query->whereIn('zones.id', $zone_id_arr);
+                            });
+                        })
+                        ->find($banner->data);
                     $data[] = [
                         'id' => $banner->id,
                         'title' => $banner->title,
                         'type' => $banner->type,
                         'image' => $banner->image,
                         'link' => null,
-                        'store' => $store ? Helpers::store_data_formatting($store, false) : null,
+                        'store' => null,
+                        'item' => $item ? Helpers::product_data_formatting($item, false, false, app()->getLocale()) : null,
+                        'image_full_url' => $banner->image_full_url,
+                    ];
+                }
+                if ($banner->type == 'default') {
+                    $data[] = [
+                        'id' => $banner->id,
+                        'title' => $banner->title,
+                        'type' => $banner->type,
+                        'image' => $banner->image,
+                        'link' => $banner->default_link,
+                        'store' => null,
                         'item' => null,
-                        'image_full_url' => $banner->image_full_url
+                        'image_full_url' => $banner->image_full_url,
+                    ];
+                }
+                if ($banner->type == null) {
+                    $data[] = [
+                        'id' => $banner->id,
+                        'title' => $banner->title,
+                        'type' => $banner->type,
+                        'image' => $banner->image,
+                        'link' => null,
+                        'store' => null,
+                        'item' => null,
+                        'image_full_url' => $banner->image_full_url,
                     ];
                 }
             }
-            if ($banner->type == 'item_wise') {
-                $item = Item::active()
-                    ->when(config('module.current_module_data'), function ($query) use ($zone_id_arr) {
-                        $query->whereHas('module.zones', function ($query) use ($zone_id_arr) {
-                            $query->whereIn('zones.id', $zone_id_arr);
-                        });
-                    })
-                    ->find($banner->data);
-                $data[] = [
-                    'id' => $banner->id,
-                    'title' => $banner->title,
-                    'type' => $banner->type,
-                    'image' => $banner->image,
-                    'link' => null,
-                    'store' => null,
-                    'item' => $item ? Helpers::product_data_formatting($item, false, false, app()->getLocale()) : null,
-                    'image_full_url' => $banner->image_full_url
-                ];
-            }
-            if ($banner->type == 'default') {
-                $data[] = [
-                    'id' => $banner->id,
-                    'title' => $banner->title,
-                    'type' => $banner->type,
-                    'image' => $banner->image,
-                    'link' => $banner->default_link,
-                    'store' => null,
-                    'item' => null,
-                    'image_full_url' => $banner->image_full_url
-                ];
-            }
-            if ($banner->type == null) {
-                $data[] = [
-                    'id' => $banner->id,
-                    'title' => $banner->title,
-                    'type' => $banner->type,
-                    'image' => $banner->image,
-                    'link' => null,
-                    'store' => null,
-                    'item' => null,
-                    'image_full_url' => $banner->image_full_url
-                ];
-            }
-        }
-        return $data;
+
+            return $data;
+        }, ['stores', 'items', 'modules']);
     }
 }

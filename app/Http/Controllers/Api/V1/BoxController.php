@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Models\Box;
+use App\Support\ApiCache;
 use App\Models\Order;
 use App\Models\Review;
 use Illuminate\Http\Request;
@@ -41,46 +42,55 @@ class BoxController extends Controller
         $zone_id = Helpers::format_zone_id($request->header('zoneId'));
         $coords = Helpers::getItemDistanceCoordinates($request);
         $category_id = $request->query('category_id');
+        $moduleId = $request->header('moduleId');
+        $cacheSuffix = 'index_' . implode('|', [
+            (string) $moduleId, implode(',', $zone_id), (string) $category_id, (string) $store_id,
+            $all_boxes ? '1' : '0', (string) $limit, (string) $offset,
+            ApiCache::coordBucket($coords['latitude'] ?? null, $coords['longitude'] ?? null, 2),
+            app()->getLocale(),
+        ]);
 
-        $boxes = Box::active()
-            ->available()
-            ->module($request->header('moduleId'))
-            ->when(!empty($zone_id), function ($query) use ($zone_id) {
-                return $query->whereHas('store', function ($q) use ($zone_id) {
-                    $q->whereIn('zone_id', $zone_id);
-                });
-            })
-            ->when($category_id, function ($query) use ($category_id) {
-                return $query->where('category_id', $category_id);
-            })
-            ->when($store_id, function ($query) use ($store_id) {
-                return $query->where('store_id', $store_id);
-            })
-            ->when(!$store_id && !$all_boxes, function ($query) {
-                return $query->groupBy('store_id');
-            })
-            ->with(['store:id,name,logo,address,latitude,longitude', 'category:id,name'])
-            ->latest()
-            ->paginate($limit, ['*'], 'page', $offset);
+        $data = ApiCache::remember('boxes', $cacheSuffix, 90, function () use ($moduleId, $zone_id, $category_id, $store_id, $all_boxes, $limit, $offset, $coords) {
+            $boxes = Box::active()
+                ->available()
+                ->module($moduleId)
+                ->when(!empty($zone_id), function ($query) use ($zone_id) {
+                    return $query->whereHas('store', function ($q) use ($zone_id) {
+                        $q->whereIn('zone_id', $zone_id);
+                    });
+                })
+                ->when($category_id, function ($query) use ($category_id) {
+                    return $query->where('category_id', $category_id);
+                })
+                ->when($store_id, function ($query) use ($store_id) {
+                    return $query->where('store_id', $store_id);
+                })
+                ->when(!$store_id && !$all_boxes, function ($query) {
+                    return $query->groupBy('store_id');
+                })
+                ->with(['store:id,name,logo,address,latitude,longitude', 'category:id,name'])
+                ->latest()
+                ->paginate($limit, ['*'], 'page', $offset);
 
-        $boxes_data = collect($boxes->items())->map(function ($box) use ($coords) {
-            if ($box->store && $coords) {
-                $box->distance = Helpers::calculate_distance(
-                    $coords['latitude'], $coords['longitude'],
-                    $box->store->latitude, $box->store->longitude
-                );
-            } else {
-                $box->distance = null;
-            }
-            return $box;
-        });
+            $boxes_data = collect($boxes->items())->map(function ($box) use ($coords) {
+                if ($box->store && $coords) {
+                    $box->distance = Helpers::calculate_distance(
+                        $coords['latitude'], $coords['longitude'],
+                        $box->store->latitude, $box->store->longitude
+                    );
+                } else {
+                    $box->distance = null;
+                }
+                return $box;
+            });
 
-        $data = [
-            'total_size' => $boxes->total(),
-            'limit' => $limit,
-            'offset' => $offset,
-            'boxes' => $boxes_data->values(),
-        ];
+            return [
+                'total_size' => $boxes->total(),
+                'limit' => $limit,
+                'offset' => $offset,
+                'boxes' => $boxes_data->values()->toArray(),
+            ];
+        }, ['stores', 'modules']);
 
         return response()->json($data, 200);
     }
@@ -314,56 +324,64 @@ class BoxController extends Controller
 
         $zone_id = Helpers::format_zone_id($request->header('zoneId'));
         $coords = Helpers::getItemDistanceCoordinates($request);
+        $moduleId = $request->header('moduleId');
+        $cacheSuffix = 'top_deals_' . implode('|', [
+            (string) $moduleId, implode(',', $zone_id), (string) $limit, (string) $offset,
+            ApiCache::coordBucket($coords['latitude'] ?? null, $coords['longitude'] ?? null, 2),
+            app()->getLocale(),
+        ]);
 
-        $low_stock_threshold = 5;
+        $data = ApiCache::remember('boxes', $cacheSuffix, 90, function () use ($moduleId, $zone_id, $limit, $offset, $coords) {
+            $low_stock_threshold = 5;
 
-        $boxes = Box::active()
-            ->available()
-            ->module($request->header('moduleId'))
-            ->when(!empty($zone_id), function ($query) use ($zone_id) {
-                return $query->whereHas('store', function ($q) use ($zone_id) {
-                    $q->whereIn('zone_id', $zone_id);
-                });
-            })
-            ->where(function ($query) use ($low_stock_threshold) {
-                $query->whereBetween('end_date', [now(), now()->addDays(3)])
-                    ->orWhere('available_count', '<=', $low_stock_threshold);
-            })
-            ->with(['store:id,name,logo,address,latitude,longitude', 'category:id,name'])
-            ->orderBy('end_date', 'asc')
-            ->orderBy('available_count', 'asc')
-            ->paginate($limit, ['*'], 'page', $offset);
+            $boxes = Box::active()
+                ->available()
+                ->module($moduleId)
+                ->when(!empty($zone_id), function ($query) use ($zone_id) {
+                    return $query->whereHas('store', function ($q) use ($zone_id) {
+                        $q->whereIn('zone_id', $zone_id);
+                    });
+                })
+                ->where(function ($query) use ($low_stock_threshold) {
+                    $query->whereBetween('end_date', [now(), now()->addDays(3)])
+                        ->orWhere('available_count', '<=', $low_stock_threshold);
+                })
+                ->with(['store:id,name,logo,address,latitude,longitude', 'category:id,name'])
+                ->orderBy('end_date', 'asc')
+                ->orderBy('available_count', 'asc')
+                ->paginate($limit, ['*'], 'page', $offset);
 
-        $boxes_data = collect($boxes->items())->map(function ($box) use ($coords) {
-            if ($box->store && $coords) {
-                $box->distance = Helpers::calculate_distance(
-                    $coords['latitude'], $coords['longitude'],
-                    $box->store->latitude, $box->store->longitude
-                );
-            } else {
-                $box->distance = null;
-            }
+            $boxes_data = collect($boxes->items())->map(function ($box) use ($coords) {
+                if ($box->store && $coords) {
+                    $box->distance = Helpers::calculate_distance(
+                        $coords['latitude'], $coords['longitude'],
+                        $box->store->latitude, $box->store->longitude
+                    );
+                } else {
+                    $box->distance = null;
+                }
 
-            $ending_soon = $box->end_date && $box->end_date->isPast() == false && $box->end_date->lte(now()->addDays(3));
-            $low_stock = $box->available_count <= 5;
+                $ending_soon = $box->end_date && $box->end_date->isPast() == false && $box->end_date->lte(now()->addDays(3));
+                $low_stock = $box->available_count <= 5;
 
-            if ($ending_soon && $low_stock) {
-                $box->deal_type = 'both';
-            } elseif ($ending_soon) {
-                $box->deal_type = 'ending_soon';
-            } else {
-                $box->deal_type = 'low_stock';
-            }
+                if ($ending_soon && $low_stock) {
+                    $box->deal_type = 'both';
+                } elseif ($ending_soon) {
+                    $box->deal_type = 'ending_soon';
+                } else {
+                    $box->deal_type = 'low_stock';
+                }
 
-            return $box;
-        });
+                return $box;
+            });
 
-        $data = [
-            'total_size' => $boxes->total(),
-            'limit' => $limit,
-            'offset' => $offset,
-            'boxes' => $boxes_data->values(),
-        ];
+            return [
+                'total_size' => $boxes->total(),
+                'limit' => $limit,
+                'offset' => $offset,
+                'boxes' => $boxes_data->values()->toArray(),
+            ];
+        }, ['stores', 'modules']);
 
         return response()->json($data, 200);
     }

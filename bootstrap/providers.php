@@ -7,6 +7,7 @@ return [
     App\Providers\EventServiceProvider::class,
     App\Providers\RouteServiceProvider::class,
     App\Providers\ConfigServiceProvider::class,
+    App\Providers\CacheInvalidationServiceProvider::class,
     Maatwebsite\Excel\ExcelServiceProvider::class,
     App\Providers\InterfaceServiceProvider::class,
     App\Providers\FirebaseServiceProvider::class,

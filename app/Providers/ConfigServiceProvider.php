@@ -6,6 +6,7 @@ use App\Models\BusinessSetting;
 use App\Models\Setting;
 use Carbon\CarbonImmutable;
 use Carbon\Translator;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\ServiceProvider;
 
@@ -34,8 +35,44 @@ class ConfigServiceProvider extends ServiceProvider
                 'first_day_of_week' => CarbonImmutable::MONDAY,
                 'weekend' => [CarbonImmutable::SUNDAY],
             ]);
-            $data = BusinessSetting::where(['key' => 'mail_config'])->first();
-            $emailServices = json_decode($data['value'], true);
+
+            $bootPayload = Cache::remember('app_boot_config_payload', 600, function () {
+                $businessKeys = [
+                    'mail_config',
+                    'order_delivery_verification',
+                    'default_pagination',
+                    'digit_after_decimal_point',
+                    'dm_maximum_orders',
+                    'order_confirmation_model',
+                    'timezone',
+                    'timeformat',
+                    'canceled_by_store',
+                    'canceled_by_deliveryman',
+                    'toggle_veg_non_veg',
+                    's3_credential',
+                    'local_storage',
+                    'openai_config',
+                ];
+
+                $gateways = [
+                    'paytm',
+                    'razor_pay',
+                    'flutterwave',
+                    'paypal',
+                    'ssl_commerz',
+                    'paystack',
+                ];
+
+                return [
+                    'business' => BusinessSetting::whereIn('key', $businessKeys)->pluck('value', 'key')->toArray(),
+                    'gateways' => Setting::whereIn('key_name', $gateways)->pluck('live_values', 'key_name')->toArray(),
+                ];
+            });
+
+            $business = $bootPayload['business'] ?? [];
+            $data = $bootPayload['gateways'] ?? [];
+
+            $emailServices = isset($business['mail_config']) ? json_decode($business['mail_config'], true) : null;
             if ($emailServices) {
                 $config = [
                     'status' => (bool) (isset($emailServices['status']) ? $emailServices['status'] : 1),
@@ -52,17 +89,6 @@ class ConfigServiceProvider extends ServiceProvider
                 Config::set('mail', $config);
             }
 
-            $gateway =
-                [
-                    'paytm',
-                    'razor_pay',
-                    'flutterwave',
-                    'paypal',
-                    'ssl_commerz',
-                    'paystack',
-                ];
-
-            $data = Setting::whereIn('key_name', $gateway)->pluck('live_values', 'key_name')->toArray();
             if (isset($data['paystack'])) {
                 $config = [
                     'publicKey' => env('PAYSTACK_PUBLIC_KEY', data_get($data, 'paystack.public_key', null)),
@@ -95,7 +121,7 @@ class ConfigServiceProvider extends ServiceProvider
                         'refund_payment' => '/validator/api/merchantTransIDvalidationAPI.php',
                         'refund_status' => '/validator/api/merchantTransIDvalidationAPI.php',
                     ],
-                    'connect_from_localhost' => env('IS_LOCALHOST', $host), // For Sandbox, use "true", For Live, use "false"
+                    'connect_from_localhost' => env('IS_LOCALHOST', $host),
                     'success_url' => '/success',
                     'failed_url' => '/fail',
                     'cancel_url' => '/cancel',
@@ -105,16 +131,12 @@ class ConfigServiceProvider extends ServiceProvider
             }
 
             if (data_get($data, 'paypal', null)) {
-                if (data_get($data, 'paypal.mode', null) == 'live') {
-                    $paypal_mode = 'live';
-                } else {
-                    $paypal_mode = 'sandbox';
-                }
+                $paypal_mode = data_get($data, 'paypal.mode', null) == 'live' ? 'live' : 'sandbox';
                 $config = [
-                    'client_id' => data_get($data, 'paypal.client_id', null), // values : (local | production)
+                    'client_id' => data_get($data, 'paypal.client_id', null),
                     'secret' => data_get($data, 'paypal.client_secret', null),
                     'settings' => [
-                        'mode' => env('PAYPAL_MODE', $paypal_mode), // live||sandbox
+                        'mode' => env('PAYPAL_MODE', $paypal_mode),
                         'http.ConnectionTimeOut' => 30,
                         'log.LogEnabled' => true,
                         'log.FileName' => storage_path().'/logs/paypal.log',
@@ -126,7 +148,7 @@ class ConfigServiceProvider extends ServiceProvider
 
             if (data_get($data, 'flutterwave', null)) {
                 $config = [
-                    'publicKey' => env('FLW_PUBLIC_KEY', data_get($data, 'flutterwave.public_key', null)), // values : (local | production)
+                    'publicKey' => env('FLW_PUBLIC_KEY', data_get($data, 'flutterwave.public_key', null)),
                     'secretKey' => env('FLW_SECRET_KEY', data_get($data, 'flutterwave.secret_key', null)),
                     'secretHash' => env('FLW_SECRET_HASH', data_get($data, 'flutterwave.hash', null)),
                 ];
@@ -162,79 +184,37 @@ class ConfigServiceProvider extends ServiceProvider
                 Config::set('config_paytm', $config);
             }
 
-            $odv = BusinessSetting::where(['key' => 'order_delivery_verification'])->first();
-            if ($odv) {
-                Config::set('order_delivery_verification', $odv->value);
-            } else {
-                Config::set('order_delivery_verification', 0);
+            Config::set('order_delivery_verification', $business['order_delivery_verification'] ?? 0);
+            Config::set('default_pagination', $business['default_pagination'] ?? 25);
+            Config::set('round_up_to_digit', $business['digit_after_decimal_point'] ?? 2);
+            Config::set('dm_maximum_orders', $business['dm_maximum_orders'] ?? 1);
+            Config::set('order_confirmation_model', $business['order_confirmation_model'] ?? 'deliveryman');
+
+            if (!empty($business['timezone'])) {
+                Config::set('timezone', $business['timezone']);
+                date_default_timezone_set($business['timezone']);
             }
 
-            $pagination = BusinessSetting::where(['key' => 'default_pagination'])->first();
-            if ($pagination) {
-                Config::set('default_pagination', $pagination->value);
-            } else {
-                Config::set('default_pagination', 25);
-            }
-
-            $round_up_to_digit = BusinessSetting::where(['key' => 'digit_after_decimal_point'])->first();
-            if ($round_up_to_digit) {
-                Config::set('round_up_to_digit', $round_up_to_digit->value);
-            } else {
-                Config::set('round_up_to_digit', 2);
-            }
-
-            $dm_maximum_orders = BusinessSetting::where(['key' => 'dm_maximum_orders'])->first();
-            if ($dm_maximum_orders) {
-                Config::set('dm_maximum_orders', $dm_maximum_orders->value);
-            } else {
-                Config::set('dm_maximum_orders', 1);
-            }
-
-            $order_confirmation_model = BusinessSetting::where(['key' => 'order_confirmation_model'])->first();
-            if ($order_confirmation_model) {
-                Config::set('order_confirmation_model', $order_confirmation_model->value);
-            } else {
-                Config::set('order_confirmation_model', 'deliveryman');
-            }
-
-            $timezone = BusinessSetting::where(['key' => 'timezone'])->first();
-            if ($timezone) {
-                Config::set('timezone', $timezone->value);
-                date_default_timezone_set($timezone->value);
-            }
-
-            $timeformat = BusinessSetting::where(['key' => 'timeformat'])->first();
-            if ($timeformat && $timeformat->value == '12') {
+            if (($business['timeformat'] ?? null) == '12') {
                 Config::set('timeformat', 'h:i:a');
             } else {
                 Config::set('timeformat', 'H:i');
             }
 
-            $canceled_by_store = BusinessSetting::where(['key' => 'canceled_by_store'])->first();
-            if ($canceled_by_store) {
-                Config::set('canceled_by_store', (bool) $canceled_by_store->value);
+            if (array_key_exists('canceled_by_store', $business)) {
+                Config::set('canceled_by_store', (bool) $business['canceled_by_store']);
             }
 
-            $canceled_by_deliveryman = BusinessSetting::where(['key' => 'canceled_by_deliveryman'])->first();
-            if ($canceled_by_deliveryman) {
-                Config::set('canceled_by_deliveryman', (bool) $canceled_by_deliveryman->value);
+            if (array_key_exists('canceled_by_deliveryman', $business)) {
+                Config::set('canceled_by_deliveryman', (bool) $business['canceled_by_deliveryman']);
             }
 
-            $toggle_veg_non_veg = (bool) BusinessSetting::where(['key' => 'toggle_veg_non_veg'])->first()->value;
-            if ($toggle_veg_non_veg) {
-                Config::set('toggle_veg_non_veg', $toggle_veg_non_veg);
-            } else {
-                Config::set('toggle_veg_non_veg', false);
-            }
+            Config::set('toggle_veg_non_veg', (bool) ($business['toggle_veg_non_veg'] ?? false));
 
-            $data = BusinessSetting::where(['key' => 's3_credential'])->first();
-            $credentials = null;
-            if ($data?->value) {
-                $credentials = json_decode($data['value'], true);
-            }
-            $config = (bool) BusinessSetting::where(['key' => 'local_storage'])->first()?->value;
+            $credentials = !empty($business['s3_credential']) ? json_decode($business['s3_credential'], true) : null;
+            $localStorage = (bool) ($business['local_storage'] ?? false);
             if ($credentials) {
-                Config::set('filesystems.default', $config ? ($config == 0 ? 's3' : 'local') : 'local');
+                Config::set('filesystems.default', $localStorage ? ($localStorage == 0 ? 's3' : 'local') : 'local');
                 Config::set('filesystems.disks.s3.key', $credentials['key']);
                 Config::set('filesystems.disks.s3.secret', $credentials['secret']);
                 Config::set('filesystems.disks.s3.region', $credentials['region']);
@@ -243,13 +223,11 @@ class ConfigServiceProvider extends ServiceProvider
                 Config::set('filesystems.disks.s3.endpoint', $credentials['end_point']);
             }
 
-            $openAi = BusinessSetting::where(['key' => 'openai_config'])->first();
-            $openAi = $openAi ? json_decode($openAi['value'], true) : null;
+            $openAi = !empty($business['openai_config']) ? json_decode($business['openai_config'], true) : null;
             if ($openAi) {
                 Config::set('openai.api_key', $openAi['OPENAI_API_KEY']);
                 Config::set('openai.organization', $openAi['OPENAI_ORGANIZATION']);
             }
-            
         } catch (\Exception $exception) {
             info([$exception->getFile(), $exception->getLine(), $exception->getMessage()]);
         }

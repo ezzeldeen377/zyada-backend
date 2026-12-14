@@ -13,6 +13,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
 use App\Models\Review;
 use App\Models\Zone;
+use App\Support\ApiCache;
 use Illuminate\Support\Facades\DB;
 use MatanYadaev\EloquentSpatial\Objects\Point;
 
@@ -31,10 +32,20 @@ class StoreController extends Controller
         $type = $request->query('type', 'all');
         $store_type = $request->query('store_type', 'all');
         $zone_id = Helpers::format_zone_id($request->header('zoneId'));
-        $longitude= $request->header('longitude');
-        $latitude= $request->header('latitude');
-        $stores = StoreLogic::get_stores( $zone_id, $filter_data, $type, $store_type, $request['limit'], $request['offset'], $request->query('featured'),$longitude,$latitude);
-        $stores['stores'] = Helpers::store_data_formatting($stores['stores'], true);
+        $longitude = $request->header('longitude');
+        $latitude = $request->header('latitude');
+        $moduleId = config('module.current_module_data')['id'] ?? 'default';
+        $cacheSuffix = 'get_stores_' . implode('|', [
+            $moduleId, implode(',', $zone_id), $filter_data, $type, $store_type,
+            (string) $request['limit'], (string) $request['offset'], (string) $request->query('featured'),
+            ApiCache::coordBucket($latitude, $longitude, 2), app()->getLocale(),
+        ]);
+
+        $stores = ApiCache::remember('stores', $cacheSuffix, 90, function () use ($zone_id, $filter_data, $type, $store_type, $request, $longitude, $latitude) {
+            $stores = StoreLogic::get_stores($zone_id, $filter_data, $type, $store_type, $request['limit'], $request['offset'], $request->query('featured'), $longitude, $latitude);
+            $stores['stores'] = Helpers::store_data_formatting($stores['stores'], true);
+            return $stores;
+        }, ['modules', 'settings']);
 
         return response()->json($stores, 200);
     }
@@ -52,10 +63,20 @@ class StoreController extends Controller
         $type = $request->query('type', 'all');
 
         $zone_id = Helpers::format_zone_id($request->header('zoneId'));
-        $longitude= $request->header('longitude');
-        $latitude= $request->header('latitude');
-        $stores = StoreLogic::get_latest_stores($zone_id, $request['limit'], $request['offset'], $type,$longitude,$latitude);
-        $stores['stores'] = Helpers::store_data_formatting($stores['stores'], true);
+        $longitude = $request->header('longitude');
+        $latitude = $request->header('latitude');
+        $moduleId = config('module.current_module_data')['id'] ?? 'default';
+        $cacheSuffix = 'latest_' . implode('|', [
+            $moduleId, implode(',', $zone_id), $type,
+            (string) $request['limit'], (string) $request['offset'],
+            ApiCache::coordBucket($latitude, $longitude, 2), app()->getLocale(),
+        ]);
+
+        $stores = ApiCache::remember('stores', $cacheSuffix, 90, function () use ($zone_id, $request, $type, $longitude, $latitude) {
+            $stores = StoreLogic::get_latest_stores($zone_id, $request['limit'], $request['offset'], $type, $longitude, $latitude);
+            $stores['stores'] = Helpers::store_data_formatting($stores['stores'], true);
+            return $stores;
+        }, ['modules', 'settings']);
 
         return response()->json($stores, 200);
     }
@@ -71,11 +92,21 @@ class StoreController extends Controller
         }
         $type = $request->query('type', 'all');
         $zone_id = Helpers::format_zone_id($request->header('zoneId'));
-        $longitude= $request->header('longitude');
-        $latitude= $request->header('latitude');
+        $longitude = $request->header('longitude');
+        $latitude = $request->header('latitude');
         $max_distance = $request->query('distance');
-        $stores = StoreLogic::get_popular_stores($zone_id, $request['limit'], $request['offset'], $type,$longitude,$latitude,$max_distance);
-        $stores['stores'] = Helpers::store_data_formatting($stores['stores'], true);
+        $moduleId = config('module.current_module_data')['id'] ?? 'default';
+        $cacheSuffix = 'popular_' . implode('|', [
+            $moduleId, implode(',', $zone_id), $type, (string) $max_distance,
+            (string) $request['limit'], (string) $request['offset'],
+            ApiCache::coordBucket($latitude, $longitude, 2), app()->getLocale(),
+        ]);
+
+        $stores = ApiCache::remember('stores', $cacheSuffix, 90, function () use ($zone_id, $request, $type, $longitude, $latitude, $max_distance) {
+            $stores = StoreLogic::get_popular_stores($zone_id, $request['limit'], $request['offset'], $type, $longitude, $latitude, $max_distance);
+            $stores['stores'] = Helpers::store_data_formatting($stores['stores'], true);
+            return $stores;
+        }, ['modules', 'settings']);
 
         return response()->json($stores, 200);
     }
@@ -255,11 +286,21 @@ class StoreController extends Controller
             ], 403);
         }
         $type = $request->query('type', 'all');
-        $zone_id= $request->header('zoneId');
-        $longitude= $request->header('longitude') ?? 0;
-        $latitude= $request->header('latitude') ?? 0;
-        $stores = StoreLogic::get_recommended_stores($zone_id, $request['limit'], $request['offset'], $type,$longitude,$latitude);
-        $stores['stores'] = Helpers::store_data_formatting($stores['stores'], true);
+        $zone_id = $request->header('zoneId');
+        $longitude = $request->header('longitude') ?? 0;
+        $latitude = $request->header('latitude') ?? 0;
+        $moduleId = config('module.current_module_data')['id'] ?? 'default';
+        $cacheSuffix = 'recommended_' . implode('|', [
+            $moduleId, implode(',', Helpers::format_zone_id($zone_id)), $type,
+            (string) $request['limit'], (string) $request['offset'],
+            ApiCache::coordBucket($latitude, $longitude, 2), app()->getLocale(),
+        ]);
+
+        $stores = ApiCache::remember('stores', $cacheSuffix, 90, function () use ($zone_id, $request, $type, $longitude, $latitude) {
+            $stores = StoreLogic::get_recommended_stores($zone_id, $request['limit'], $request['offset'], $type, $longitude, $latitude);
+            $stores['stores'] = Helpers::store_data_formatting($stores['stores'], true);
+            return $stores;
+        }, ['modules', 'settings']);
 
         return response()->json($stores, 200);
     }
@@ -335,14 +376,23 @@ class StoreController extends Controller
             ], 403);
         }
         $type = $request->query('type', 'all');
-        $zone_id= $request->header('zoneId');
-        $longitude= $request->header('longitude');
-        $latitude= $request->header('latitude');
+        $zone_id = $request->header('zoneId');
+        $longitude = $request->header('longitude');
+        $latitude = $request->header('latitude');
+        $moduleId = config('module.current_module_data')['id'] ?? 'default';
+        $cacheSuffix = 'top_offer_' . implode('|', [
+            $moduleId, implode(',', Helpers::format_zone_id($zone_id)), $type,
+            (string) $request['limit'], (string) $request['offset'],
+            (string) $request->name, (string) $request->sort_by, (string) $request->halal,
+            ApiCache::coordBucket($latitude, $longitude, 2), app()->getLocale(),
+        ]);
 
-        $stores = StoreLogic::get_top_offer_near_me(zone_id:$zone_id, limit:$request['limit'], offset: $request['offset'], type: $type, longitude:$longitude,latitude: $latitude,
-                    name:$request->name, sort: $request->sort_by ,halal: $request->halal);
-        $stores['stores'] = Helpers::store_data_formatting($stores['stores'], true);
-
+        $stores = ApiCache::remember('stores', $cacheSuffix, 90, function () use ($zone_id, $request, $type, $longitude, $latitude) {
+            $stores = StoreLogic::get_top_offer_near_me(zone_id: $zone_id, limit: $request['limit'], offset: $request['offset'], type: $type, longitude: $longitude, latitude: $latitude,
+                name: $request->name, sort: $request->sort_by, halal: $request->halal);
+            $stores['stores'] = Helpers::store_data_formatting($stores['stores'], true);
+            return $stores;
+        }, ['modules', 'settings']);
 
         return response()->json($stores, 200);
     }

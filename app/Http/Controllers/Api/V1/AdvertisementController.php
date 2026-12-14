@@ -4,21 +4,18 @@ namespace App\Http\Controllers\Api\V1;
 use App\Models\Advertisement;
 use App\CentralLogics\Helpers;
 use App\Http\Controllers\Controller;
+use App\Support\ApiCache;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Cache;
 
 class AdvertisementController extends Controller
 {
     public function get_adds(Request $request)
     {
         $zone_ids = Helpers::format_zone_id($request->header('zoneId'));
+        $moduleId = config('module.current_module_data')['id'] ?? 'default';
+        $cacheSuffix = 'list_' . implode(',', $zone_ids) . '_' . $moduleId . '_' . app()->getLocale();
 
-        $cacheKey = 'advertisement_' . md5(implode('_', [
-                json_encode($zone_ids),
-                config('module.current_module_data')['id'] ?? 'default'
-            ]));
-
-        $Advertisement = Cache::remember($cacheKey, now()->addMinutes(20), function () use ($zone_ids) {
+        $Advertisement = ApiCache::remember('ads', $cacheSuffix, 600, function () use ($zone_ids) {
             $Advertisement = Advertisement::valid()
                 ->when(config('module.current_module_data'), function($query) {
                     $query->where('module_id', config('module.current_module_data')['id']);
@@ -47,8 +44,8 @@ class AdvertisementController extends Controller
                 info($e->getMessage());
             }
 
-            return $Advertisement;
-        });
+            return $Advertisement->toArray();
+        }, ['stores', 'modules']);
 
         return response()->json($Advertisement, 200);
     }

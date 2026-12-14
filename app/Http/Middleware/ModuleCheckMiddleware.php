@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 use Closure;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Config;
 use App\Models\Module;
 
@@ -38,7 +39,10 @@ class ModuleCheckMiddleware
                 'errors' => $errors
             ], 403);
         }
-        $module = Module::find($request->header('moduleId'));
+        $moduleId = $request->header('moduleId');
+        $module = Cache::remember('module_by_id_' . $moduleId, 600, function () use ($moduleId) {
+            return Module::find($moduleId);
+        });
         if(!$module) {
             $errors = [];
             array_push($errors, ['code' => 'moduleId', 'message' => translate('messages.not_found')]);

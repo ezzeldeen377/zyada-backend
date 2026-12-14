@@ -7,44 +7,37 @@ use App\Http\Controllers\Controller;
 use App\Models\Module;
 use App\Models\ModuleWiseBanner;
 use App\Models\ModuleWiseWhyChoose;
+use App\Support\ApiCache;
 use Illuminate\Http\Request;
 
 class OtherBannerController extends Controller
 {
     public function get_banners(Request $request)
     {
-        $module_id= $request->header('moduleId');
+        $module_id = $request->header('moduleId');
+        $cacheSuffix = 'other_banners_' . (string) $module_id . '_' . app()->getLocale();
 
-        $module = Module::find($module_id);
+        $bannerData = ApiCache::remember('banners', $cacheSuffix, 900, function () use ($module_id) {
+            $module = config('module.current_module_data') ?: Module::find($module_id);
+            $banners = ModuleWiseBanner::Active()->where('module_id', $module_id)->where('type', 'promotional_banner')->get();
 
-        $banners=ModuleWiseBanner::Active()->where('module_id', $module_id)->where('type','promotional_banner')->get();
+            $bannerData = null;
 
-        $bannerData = null;
-
-        if($module->module_type == 'parcel'){
-            $bannerData['banners'] = $banners;
-        }else{
-            foreach ($banners as $banner) {
-                $key = $banner->key;
-                $value = $banner->value;
-                $bannerData[$key] = $value;
-                $bannerData[$key.'_full_url'] = Helpers::get_full_url('promotional_banner',$value,$banner?->storage[0]?->value??'public');
+            if ($module && $module->module_type == 'parcel') {
+                $bannerData['banners'] = $banners->toArray();
+            } else {
+                foreach ($banners as $banner) {
+                    $key = $banner->key;
+                    $value = $banner->value;
+                    $bannerData[$key] = $value;
+                    $bannerData[$key . '_full_url'] = Helpers::get_full_url('promotional_banner', $value, $banner?->storage[0]?->value ?? 'public');
+                }
             }
-        }
 
-//        $awsUrl = config('filesystems.disks.s3.url');
-//        $awsBucket = config('filesystems.disks.s3.bucket');
-//        $awsBaseURL = rtrim($awsUrl, '/').'/'.ltrim($awsBucket.'/');
-
-//        $data =  [
-//            'promotional_banner_url' => asset('storage/app/public/promotional_banner'),
-//            'promotional_banner_s3_url' => $awsBaseURL."promotional_banner",
-//        ];
-//
-//        $data = array_merge($data, $bannerData);
+            return $bannerData;
+        }, ['modules']);
 
         return response()->json($bannerData, 200);
-
     }
 
     public function get_video_content(Request $request)

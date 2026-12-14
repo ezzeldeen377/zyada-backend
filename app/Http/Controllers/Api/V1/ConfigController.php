@@ -20,6 +20,7 @@ use App\Models\ReactTestimonial;
 use App\Models\Setting;
 use App\Models\SocialMedia;
 use App\Models\Zone;
+use App\Support\ApiCache;
 use App\Traits\AddonHelper;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -37,13 +38,12 @@ class ConfigController extends Controller
 
     public function __construct()
     {
-        $map_api_key_server = BusinessSetting::where(['key' => 'map_api_key_server'])->first();
-        $map_api_key_server = $map_api_key_server ? $map_api_key_server->value : null;
-        $this->map_api_key = $map_api_key_server;
+        $this->map_api_key = Helpers::get_business_settings('map_api_key_server', false);
     }
 
     public function configuration()
     {
+        $payload = ApiCache::remember('settings', 'config_' . app()->getLocale(), 600, function () {
         $key = [
             'currency_code',
             'cash_on_delivery',
@@ -293,7 +293,7 @@ class ConfigController extends Controller
             $systemTax = \Modules\TaxModule\Entities\SystemTaxSetup::where('is_active', 1)->where('is_default', 1)->first();
         }
 
-        return response()->json([
+        return [
             'business_name' => $settings['business_name'],
             'logo' => $settings['logo'],
             'logo_full_url' => Helpers::get_full_url('business', $settings['logo'], $data['logo_storage'] ?? 'public'),
@@ -447,7 +447,10 @@ class ConfigController extends Controller
                     ? Helpers::get_full_url('store/contracts', $contractTemplateAr, 'public')
                     : Helpers::get_full_url('business', $contractTemplateAr, 'public'))
                 : null,
-        ]);
+        ];
+        }, ['modules']);
+
+        return response()->json($payload);
     }
 
     public static function get_settings_status($name)
@@ -469,30 +472,47 @@ class ConfigController extends Controller
         if ($validator->errors()->count() > 0) {
             return response()->json(['errors' => Helpers::error_processor($validator)], 403);
         }
-        $zones = Zone::with('modules')->whereContains('coordinates', new Point((float) $request->lat, (float) $request->lng, POINT_SRID))
-            ->selectRaw('zones.*, ABS(ST_Area(coordinates)) as area')->orderBy('area', 'asc')->latest()->get(['id', 'status', 'cash_on_delivery', 'digital_payment', 'offline_payment']);
-        if (count($zones) < 1) {
-            return response()->json([
-                'errors' => [
-                    ['code' => 'coordinates', 'message' => translate('messages.service_not_available_in_this_area')],
-                ],
-            ], 404);
-        }
-        $data = array_filter($zones->toArray(), function ($zone) {
-            if ($zone['status'] == 1) {
-                return $zone;
+        $lat = (float) $request->lat;
+        $lng = (float) $request->lng;
+        $bucket = ApiCache::coordBucket($lat, $lng, 3);
+
+        $cached = ApiCache::remember('zones', 'get_zone_' . $bucket . '_' . app()->getLocale(), 1800, function () use ($lat, $lng) {
+            $zones = Zone::with('modules')->whereContains('coordinates', new Point($lat, $lng, POINT_SRID))
+                ->selectRaw('zones.*, ABS(ST_Area(coordinates)) as area')->orderBy('area', 'asc')->latest()->get(['id', 'status', 'cash_on_delivery', 'digital_payment', 'offline_payment']);
+            if (count($zones) < 1) {
+                return [
+                    'status' => 404,
+                    'body' => [
+                        'errors' => [
+                            ['code' => 'coordinates', 'message' => translate('messages.service_not_available_in_this_area')],
+                        ],
+                    ],
+                ];
             }
-        });
+            $data = array_filter($zones->toArray(), function ($zone) {
+                if ($zone['status'] == 1) {
+                    return $zone;
+                }
+            });
 
-        if (count($data) > 0) {
-            return response()->json(['zone_id' => json_encode(array_column($data, 'id')), 'zone_data' => array_values($data)], 200);
-        }
+            if (count($data) > 0) {
+                return [
+                    'status' => 200,
+                    'body' => ['zone_id' => json_encode(array_column($data, 'id')), 'zone_data' => array_values($data)],
+                ];
+            }
 
-        return response()->json([
-            'errors' => [
-                ['code' => 'coordinates', 'message' => translate('messages.we_are_temporarily_unavailable_in_this_area')],
-            ],
-        ], 403);
+            return [
+                'status' => 403,
+                'body' => [
+                    'errors' => [
+                        ['code' => 'coordinates', 'message' => translate('messages.we_are_temporarily_unavailable_in_this_area')],
+                    ],
+                ],
+            ];
+        }, ['modules']);
+
+        return response()->json($cached['body'], $cached['status']);
     }
 
     public function place_api_autocomplete(Request $request)

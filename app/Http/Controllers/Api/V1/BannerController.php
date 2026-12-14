@@ -8,6 +8,7 @@ use Illuminate\Http\Request;
 use App\CentralLogics\Helpers;
 use App\CentralLogics\BannerLogic;
 use App\Http\Controllers\Controller;
+use App\Support\ApiCache;
 use Illuminate\Support\Facades\Cache;
 
 
@@ -22,34 +23,36 @@ class BannerController extends Controller
                 'errors' => $errors
             ], 403);
         }
-        $zone_id= $request->header('zoneId');
+        $zone_id = $request->header('zoneId');
+        $zone_ids = Helpers::format_zone_id($zone_id);
         $banners = BannerLogic::get_banners($zone_id, $request->query('featured'));
         $campaigns = [];
-        if(!$request->featured)
-        {
+        if (!$request->featured) {
             $moduleData = config('module.current_module_data');
             $moduleId = isset($moduleData['id']) ? $moduleData['id'] : 'default';
-            $cacheKey = 'campaigns_' . md5($zone_id . '_' . $moduleId);
-            $campaigns = Cache::remember($cacheKey, now()->addMinutes(20), function() use ($zone_id) {
-                return Campaign::whereHas('module.zones', function($query) use($zone_id) {
-                    $query->whereIn('zones.id', json_decode($zone_id, true));
+            $cacheSuffix = 'banner_campaigns_' . implode(',', $zone_ids) . '_' . $moduleId . '_' . app()->getLocale();
+            $campaigns = ApiCache::remember('campaigns', $cacheSuffix, 600, function () use ($zone_ids) {
+                $rows = Campaign::whereHas('module.zones', function ($query) use ($zone_ids) {
+                    $query->whereIn('zones.id', $zone_ids);
                 })
-                    ->when(config('module.current_module_data'), function($query) use($zone_id) {
+                    ->when(config('module.current_module_data'), function ($query) use ($zone_ids) {
                         $query->module(config('module.current_module_data')['id']);
                         if (!config('module.current_module_data')['all_zone_service']) {
-                            $query->whereHas('stores', function($q) use($zone_id) {
-                                $q->whereIn('zone_id', json_decode($zone_id, true));
+                            $query->whereHas('stores', function ($q) use ($zone_ids) {
+                                $q->whereIn('zone_id', $zone_ids);
                             });
                         }
                     })
                     ->running()
                     ->active()
                     ->get();
-            });
+
+                return Helpers::basic_campaign_data_formatting($rows, true);
+            }, ['stores', 'modules']);
         }
 
         try {
-            return response()->json(['campaigns'=>Helpers::basic_campaign_data_formatting($campaigns, true),'banners'=>$banners], 200);
+            return response()->json(['campaigns' => $campaigns, 'banners' => $banners], 200);
         } catch (\Exception $e) {
             return response()->json([], 200);
         }

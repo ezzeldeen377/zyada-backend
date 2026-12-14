@@ -19,6 +19,7 @@ use Illuminate\Support\Facades\DB;
 use App\CentralLogics\ProductLogic;
 use App\CentralLogics\CategoryLogic;
 use App\Http\Controllers\Controller;
+use App\Support\ApiCache;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 
@@ -369,12 +370,31 @@ class ItemController extends Controller
 
         $type = $request->query('type', 'all');
 
-        $zone_id= $request->header('zoneId');
-
+        $zone_id = $request->header('zoneId');
         $limit_per_store = $request->has('all_items') ? false : true;
-        $items = ProductLogic::popular_products($zone_id, $request['limit']??25, $request['offset']??1, $type,$category_ids, $filter, $min_price, $max_price, $rating_count,$request['search'], limit_per_store: $limit_per_store);
         $coords = $this->getUserAddressCoordinates($request);
-        $items['products'] = Helpers::productListDataFormatting($items['products'], $coords['latitude'] ?? null, $coords['longitude'] ?? null);
+        $moduleId = config('module.current_module_data')['id'] ?? 'default';
+
+        $build = function () use ($zone_id, $request, $type, $category_ids, $filter, $min_price, $max_price, $rating_count, $limit_per_store, $coords) {
+            $items = ProductLogic::popular_products($zone_id, $request['limit'] ?? 25, $request['offset'] ?? 1, $type, $category_ids, $filter, $min_price, $max_price, $rating_count, $request['search'], limit_per_store: $limit_per_store);
+            $items['products'] = Helpers::productListDataFormatting($items['products'], $coords['latitude'] ?? null, $coords['longitude'] ?? null);
+            return $items;
+        };
+
+        if (empty($request['search'])) {
+            $cacheSuffix = 'popular_' . implode('|', [
+                $moduleId, implode(',', Helpers::format_zone_id($zone_id)),
+                (string) ($request['limit'] ?? 25), (string) ($request['offset'] ?? 1),
+                (string) $type, json_encode($category_ids), json_encode($filter),
+                (string) $min_price, (string) $max_price, (string) $rating_count,
+                $limit_per_store ? '1' : '0', ApiCache::coordBucket($coords['latitude'] ?? null, $coords['longitude'] ?? null, 2),
+                app()->getLocale(),
+            ]);
+            $items = ApiCache::remember('items', $cacheSuffix, 90, $build, ['stores', 'modules', 'settings']);
+        } else {
+            $items = $build();
+        }
+
         return response()->json($items, 200);
     }
 
@@ -397,13 +417,25 @@ class ItemController extends Controller
         $filter = $filter?(is_array($filter)?$filter:str_getcsv(trim($filter, "[]"), ',')):'';
         $category_ids = $request->query('category_ids', '');
 
-        $zone_id= $request->header('zoneId');
+        $zone_id = $request->header('zoneId');
         $limit_per_store = $request->has('all_items') ? false : true;
-        $items = ProductLogic::most_reviewed_products($zone_id, $request['limit']??25, $request['offset']??1, $type,$category_ids, $filter ,$min_price, $max_price, $rating_count, limit_per_store: $limit_per_store);
-        $items['categories'] = $items['categories'];
-
         $coords = $this->getUserAddressCoordinates($request);
-        $items['products'] = Helpers::productListDataFormatting($items['products'], $coords['latitude'] ?? null, $coords['longitude'] ?? null);
+        $moduleId = config('module.current_module_data')['id'] ?? 'default';
+        $cacheSuffix = 'most_reviewed_' . implode('|', [
+            $moduleId, implode(',', Helpers::format_zone_id($zone_id)),
+            (string) ($request['limit'] ?? 25), (string) ($request['offset'] ?? 1),
+            (string) $type, json_encode($category_ids), json_encode($filter),
+            (string) $min_price, (string) $max_price, (string) $rating_count,
+            $limit_per_store ? '1' : '0', ApiCache::coordBucket($coords['latitude'] ?? null, $coords['longitude'] ?? null, 2),
+            app()->getLocale(),
+        ]);
+
+        $items = ApiCache::remember('items', $cacheSuffix, 90, function () use ($zone_id, $request, $type, $category_ids, $filter, $min_price, $max_price, $rating_count, $limit_per_store, $coords) {
+            $items = ProductLogic::most_reviewed_products($zone_id, $request['limit'] ?? 25, $request['offset'] ?? 1, $type, $category_ids, $filter, $min_price, $max_price, $rating_count, limit_per_store: $limit_per_store);
+            $items['products'] = Helpers::productListDataFormatting($items['products'], $coords['latitude'] ?? null, $coords['longitude'] ?? null);
+            return $items;
+        }, ['stores', 'modules', 'settings']);
+
         return response()->json($items, 200);
     }
 
@@ -426,12 +458,31 @@ class ItemController extends Controller
         $filter = $filter?(is_array($filter)?$filter:str_getcsv(trim($filter, "[]"), ',')):'';
         $category_ids = $request->query('category_ids', '');
 
-        $zone_id= $request->header('zoneId');
-
+        $zone_id = $request->header('zoneId');
         $limit_per_store = $request->has('all_items') ? false : true;
-        $items = ProductLogic::discounted_products(zone_id:$zone_id, limit: $request['limit']??25, offset: $request['offset']??1, type: $type, category_ids: $category_ids, filter:$filter,min: $min_price, max:$max_price, rating_count:$rating_count,search:$request['search']??null, limit_per_store: $limit_per_store);
         $coords = $this->getUserAddressCoordinates($request);
-        $items['products'] = Helpers::productListDataFormatting($items['products'], $coords['latitude'] ?? null, $coords['longitude'] ?? null);
+        $moduleId = config('module.current_module_data')['id'] ?? 'default';
+
+        $build = function () use ($zone_id, $request, $type, $category_ids, $filter, $min_price, $max_price, $rating_count, $limit_per_store, $coords) {
+            $items = ProductLogic::discounted_products(zone_id: $zone_id, limit: $request['limit'] ?? 25, offset: $request['offset'] ?? 1, type: $type, category_ids: $category_ids, filter: $filter, min: $min_price, max: $max_price, rating_count: $rating_count, search: $request['search'] ?? null, limit_per_store: $limit_per_store);
+            $items['products'] = Helpers::productListDataFormatting($items['products'], $coords['latitude'] ?? null, $coords['longitude'] ?? null);
+            return $items;
+        };
+
+        if (empty($request['search'])) {
+            $cacheSuffix = 'discounted_' . implode('|', [
+                $moduleId, implode(',', Helpers::format_zone_id($zone_id)),
+                (string) ($request['limit'] ?? 25), (string) ($request['offset'] ?? 1),
+                (string) $type, json_encode($category_ids), json_encode($filter),
+                (string) $min_price, (string) $max_price, (string) $rating_count,
+                $limit_per_store ? '1' : '0', ApiCache::coordBucket($coords['latitude'] ?? null, $coords['longitude'] ?? null, 2),
+                app()->getLocale(),
+            ]);
+            $items = ApiCache::remember('items', $cacheSuffix, 90, $build, ['stores', 'modules', 'settings']);
+        } else {
+            $items = $build();
+        }
+
         return response()->json($items, 200);
     }
 
@@ -567,10 +618,23 @@ class ItemController extends Controller
         $type = $request->query('type', 'all');
         $filter = $request->query('filter', 'all');
 
-        $zone_id= $request->header('zoneId');
-        $items = ProductLogic::recommended_items($zone_id, $request->store_id,$request['limit'], $request['offset'], $type, $filter);
+        $zone_id = $request->header('zoneId');
         $coords = $this->getUserAddressCoordinates($request);
-        $items['items'] = Helpers::product_data_formatting($items['items'], true, false, app()->getLocale(), false, $coords['latitude'] ?? null, $coords['longitude'] ?? null);
+        $moduleId = config('module.current_module_data')['id'] ?? 'default';
+        $cacheSuffix = 'recommended_' . implode('|', [
+            $moduleId, implode(',', Helpers::format_zone_id($zone_id)),
+            (string) $request->store_id, (string) $request['limit'], (string) $request['offset'],
+            (string) $type, (string) $filter,
+            ApiCache::coordBucket($coords['latitude'] ?? null, $coords['longitude'] ?? null, 2),
+            app()->getLocale(),
+        ]);
+
+        $items = ApiCache::remember('items', $cacheSuffix, 90, function () use ($zone_id, $request, $type, $filter, $coords) {
+            $items = ProductLogic::recommended_items($zone_id, $request->store_id, $request['limit'], $request['offset'], $type, $filter);
+            $items['items'] = Helpers::product_data_formatting($items['items'], true, false, app()->getLocale(), false, $coords['latitude'] ?? null, $coords['longitude'] ?? null);
+            return $items;
+        }, ['stores', 'modules', 'settings']);
+
         return response()->json($items, 200);
     }
 

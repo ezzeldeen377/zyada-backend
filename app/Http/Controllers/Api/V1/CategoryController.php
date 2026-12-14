@@ -7,6 +7,7 @@ use App\CentralLogics\Helpers;
 use App\Http\Controllers\Controller;
 use App\Models\Category;
 use App\Models\Item;
+use App\Support\ApiCache;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
 
@@ -20,94 +21,85 @@ class CategoryController extends Controller
     public function get_categories(Request $request,$search=null)
     {
         try {
-        $category_list_default_status =Helpers::get_business_settings('category_list_default_status') ?? 1;
-        $category_list_sort_by_general = Helpers::getPriorityList(name: 'category_list_sort_by_general', type: 'general');
             $zone_id = Helpers::format_zone_id($request->header('zoneId'));
             $zoneIds = !empty($zone_id) ? implode(',', $zone_id) : '0';
-            $key = explode(' ', $search ?? '');
             $featured = $request->query('featured');
+            $moduleId = config('module.current_module_data')['id'] ?? 'default';
 
-            // select('categories.*')
-            //  ->selectRaw(" ( SELECT COUNT(*)  FROM items JOIN stores ON stores.id = items.store_id
-            //                 WHERE items.is_approved = 1
-            //                     AND JSON_CONTAINS(items.category_ids, JSON_OBJECT('id', CAST(categories.id AS CHAR)), '$')
-            //                     AND JSON_CONTAINS(items.category_ids, JSON_OBJECT('position', 1), '$')
-            //                     AND stores.zone_id IN ($zoneIds) $moduleCondition
-            //             ) AS products_count,
-            //             ( SELECT COALESCE(SUM(items.order_count), 0) FROM items
-            //                 JOIN stores ON stores.id = items.store_id
-            //                 WHERE items.is_approved = 1
-            //                     AND JSON_CONTAINS(items.category_ids, JSON_OBJECT('id', CAST(categories.id AS CHAR)), '$')
-            //                     AND JSON_CONTAINS(items.category_ids, JSON_OBJECT('position', 1), '$')
-            //                     AND stores.zone_id IN ($zoneIds)  $moduleCondition
-            //             ) AS total_order_count
-            //         ")
+            $buildCategories = function () use ($search, $zoneIds, $featured) {
+                $category_list_default_status = Helpers::get_business_settings('category_list_default_status') ?? 1;
+                $category_list_sort_by_general = Helpers::getPriorityList(name: 'category_list_sort_by_general', type: 'general');
+                $key = explode(' ', $search ?? '');
 
-            $categories = Category:: with(['childes' => function($query)  {
-                $query->where('status',1)->select('id','name','image','slug','parent_id') ;
-            }]);
+                $categories = Category::with(['childes' => function($query)  {
+                    $query->where('status',1)->select('id','name','image','slug','parent_id') ;
+                }]);
 
+                if($category_list_default_status != 1 && $category_list_sort_by_general == 'order_count' ){
+                    $moduleCondition = config('module.current_module_data') ? 'AND items.module_id = '.(int)config('module.current_module_data')['id'] : '';
+                    $categories= $categories->select('categories.*')
+                        ->selectRaw("(SELECT COALESCE(SUM(items.order_count), 0) FROM items
+                                    JOIN stores ON stores.id = items.store_id
+                                    WHERE items.is_approved = 1
+                                        AND JSON_CONTAINS(items.category_ids, JSON_OBJECT('id', CAST(categories.id AS CHAR)), '$')
+                                        AND JSON_CONTAINS(items.category_ids, JSON_OBJECT('position', 1), '$')
+                                        AND stores.zone_id IN ($zoneIds)  $moduleCondition ) AS total_order_count");
+                }else{
+                    $categories= $categories->select('id','name','image','slug');
+                }
 
-            if($category_list_default_status != 1 && $category_list_sort_by_general == 'order_count' ){
-                $moduleCondition = config('module.current_module_data') ? 'AND items.module_id = '.(int)config('module.current_module_data')['id'] : '';
-                $categories= $categories->select('categories.*')
-             ->selectRaw("(SELECT COALESCE(SUM(items.order_count), 0) FROM items
-                            JOIN stores ON stores.id = items.store_id
-                            WHERE items.is_approved = 1
-                                AND JSON_CONTAINS(items.category_ids, JSON_OBJECT('id', CAST(categories.id AS CHAR)), '$')
-                                AND JSON_CONTAINS(items.category_ids, JSON_OBJECT('position', 1), '$')
-                                AND stores.zone_id IN ($zoneIds)  $moduleCondition ) AS total_order_count");
-            }else{
-              $categories= $categories->select('id','name','image','slug');
-            }
+                $categories= $categories->where(['position'=>0,'status'=>1])
+                    ->when(config('module.current_module_data'), function($query){
+                        $query->module(config('module.current_module_data')['id']);
+                    })
+                    ->when($featured, function($query){
+                        $query->featured();
+                    })
+                    ->when($search, function($query)use($key){
+                        $query->where(function ($q) use ($key) {
+                            foreach ($key as $value) {
+                                $q->orWhere('name', 'like', "%". $value."%");
+                            }
+                        });
+                    });
 
-             $categories= $categories->where(['position'=>0,'status'=>1])
-            ->when(config('module.current_module_data'), function($query){
-                $query->module(config('module.current_module_data')['id']);
-            })
-            ->when($featured, function($query){
-                $query->featured();
-            })
-            ->when($search, function($query)use($key){
-                $query->where(function ($q) use ($key) {
-                    foreach ($key as $value) {
-                        $q->orWhere('name', 'like', "%". $value."%");
-                    }
-                });
-            });
-
-            if($category_list_default_status  == 1){
-                $categories= $categories->orderBy('priority','desc');
-            } else {
-                $categories = match ($category_list_sort_by_general) {
+                if($category_list_default_status  == 1){
+                    $categories= $categories->orderBy('priority','desc');
+                } else {
+                    $categories = match ($category_list_sort_by_general) {
                         'latest' =>$categories->latest(),
                         'oldest' => $categories->oldest(),
                         'a_to_z' =>  $categories->orderby('name'),
                         'z_to_a' =>  $categories->orderby('name','desc'),
                         'order_count' =>  $categories->orderByDesc('total_order_count'),
-                         default => $categories,
+                        default => $categories,
                     };
+                }
+
+                return $categories->get()
+                    ->map(function ($category) {
+                        return [
+                            'id' => $category->id,
+                            'name' => $category->name,
+                            'image_full_url' => $category->image_full_url,
+                            'slug' => $category->slug,
+                            'childes' => $category->childes->map(function ($child) {
+                                return [
+                                    'id' => $child->id,
+                                    'name' => $child->name,
+                                    'slug' => $child->slug,
+                                ];
+                            })->values()->all()
+                        ];
+                    })->values()->all();
+            };
+
+            if (empty($search)) {
+                $cacheSuffix = 'list_' . $moduleId . '_' . $zoneIds . '_' . ($featured ? '1' : '0') . '_' . app()->getLocale();
+                $categories = ApiCache::remember('categories', $cacheSuffix, 600, $buildCategories, ['settings', 'modules']);
+            } else {
+                $categories = $buildCategories();
             }
-
-
-        $categories = $categories->get()
-            ->map(function ($category) {
-                    return [
-                        'id' => $category->id,
-                        'name' => $category->name,
-                        'image_full_url' => $category->image_full_url,
-                        // 'products_count' => $category->products_count,
-                        // 'order_count' => (int) $category->total_order_count ,
-                        'slug' => $category->slug,
-                        'childes' => $category->childes->map(function ($child) {
-                            return [
-                                'id' => $child->id,
-                                'name' => $child->name,
-                                'slug' => $child->slug,
-                            ];
-                        })
-                    ];
-                });
 
             return response()->json($categories, 200);
         } catch (\Exception $e) {
