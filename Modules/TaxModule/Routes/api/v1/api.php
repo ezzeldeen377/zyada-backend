@@ -16,6 +16,6 @@ use Modules\TaxModule\Http\Controllers\Api\V1\TaxController;
 */
 
 Route::group(['prefix' => 'taxvat', 'as' => 'taxvat.'], function () {
-        Route::get('get-taxVat-list', [TaxController::class, 'getTaxVatList']);
-        Route::put('get-calculated-tax', [TaxController::class, 'getCalculateTax']);
+        Route::get('get-taxVat-list', [TaxController::class, 'getTaxVatList'])->name('get-taxVat-list');
+        Route::put('get-calculated-tax', [TaxController::class, 'getCalculateTax'])->name('get-calculated-tax');
 });

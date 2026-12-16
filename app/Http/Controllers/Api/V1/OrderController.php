@@ -24,6 +24,7 @@ use App\Http\Controllers\Controller;
 use App\Models\OfflinePaymentMethod;
 use Illuminate\Support\Facades\Mail;
 use App\Models\ParcelDeliveryInstruction;
+use App\Jobs\SendOrderNotificationsJob;
 use App\Traits\PlaceNewOrder;
 use Illuminate\Support\Facades\Validator;
 
@@ -251,7 +252,7 @@ class OrderController extends Controller
             $order?->store ?
             Helpers::increment_order_count($order?->store) : '';
 
-            Helpers::send_order_notification($order);
+            SendOrderNotificationsJob::dispatchAfterResponse((int) $order->id, 'status_only');
             return response()->json(['message' => translate('messages.order_canceled_successfully')], 200);
         }
         return response()->json([
@@ -320,15 +321,7 @@ class OrderController extends Controller
             $refund->save();
             $order->save();
             DB::commit();
-            $admin = Admin::where('role_id', 1)->first();
-            $mail_status = Helpers::get_mail_status('refund_request_mail_status_admin');
-            try {
-                if (config('mail.status') && $admin['email'] && $mail_status == '1' && Helpers::getNotificationStatusData('admin', 'order_refund_request', 'mail_status')) {
-                    Mail::to($admin['email'])->send(new RefundRequest($order->id));
-                }
-            } catch (\Exception $exception) {
-                info([$exception->getFile(), $exception->getLine(), $exception->getMessage()]);
-            }
+            SendOrderNotificationsJob::dispatchAfterResponse((int) $order->id, 'refund_requested');
             return response()->json(['message' => translate('messages.refund_request_placed_successfully')], 200);
         }
         return response()->json([
@@ -377,24 +370,7 @@ class OrderController extends Controller
                 $payment->save();
             }
 
-            $order = Order::where(['user_id' => $user_id, 'id' => $request['order_id']])->Notpos()->first();
-
-            $order_mail_status = Helpers::get_mail_status('place_order_mail_status_user');
-            $order_verification_mail_status = Helpers::get_mail_status('order_verification_mail_status_user');
-            $address = json_decode($order->delivery_address, true);
-
-            try {
-                Helpers::send_order_notification($order);
-
-                if ($order->is_guest == 0 && config('mail.status') && $order_mail_status == '1' && $order->customer && Helpers::getNotificationStatusData('customer', 'customer_order_notification', 'mail_status')) {
-                    Mail::to($order->customer->email)->send(new PlaceOrder($order->id));
-                }
-                if ($order->is_guest == 1 && config('mail.status') && $order_mail_status == '1' && isset($address['contact_person_email']) && Helpers::getNotificationStatusData('customer', 'customer_order_notification', 'mail_status')) {
-                    Mail::to($address['contact_person_email'])->send(new PlaceOrder($order->id));
-                }
-            } catch (\Exception $exception) {
-                info([$exception->getFile(), $exception->getLine(), $exception->getMessage()]);
-            }
+            SendOrderNotificationsJob::dispatchAfterResponse((int) $order->id, 'switched_to_cod');
             return response()->json(['message' => translate('messages.payment_method_updated_successfully')], 200);
         }
         return response()->json([
@@ -502,17 +478,7 @@ class OrderController extends Controller
             $order->save();
             DB::commit();
 
-            $data = [
-                'title' => translate('Order_Notification'),
-                'description' => translate('New order alert, confirm to proceed'),
-                'order_id' => $order->id,
-                'image' => '',
-                'module_id' => $order->module_id,
-                'order_type' => $order->order_type,
-                'zone_id' => $order->zone_id,
-                'type' => 'new_order',
-            ];
-            Helpers::send_push_notif_to_topic($data, 'admin_message', 'order_request', url('/') . '/admin/order/list/all');
+            SendOrderNotificationsJob::dispatchAfterResponse((int) $order->id, 'offline_submitted');
 
             return response()->json([
                 'payment' => 'success'
@@ -559,35 +525,10 @@ class OrderController extends Controller
         $info->status = 'pending';
         $info->save();
 
-        if($request->update_payment_info){
-
-            if($order->is_guest){
-                 $user_fcm = $order->guest->fcm_token;
-            }else{
-                 $user_fcm = $order?->customer?->cm_firebase_token;
-            }
-            if (Helpers::getNotificationStatusData('customer','customer_order_notification','push_notification_status') && $user_fcm) {
-                $data = [
-                    'title' => translate('Payment_Info'),
-                    'description' => translate('Your_offline_payment_info_updated_successfully'),
-                    'order_id' => $order->id,
-                    'image' => '',
-                    'type' => 'order_status',
-                ];
-                Helpers::send_push_notif_to_device($user_fcm, $data);
-                DB::table('user_notifications')->insert([
-                    'data' => json_encode($data),
-                    'user_id' => $order->user_id,
-                    'created_at' => now(),
-                    'updated_at' => now()
-                ]);
-            }
-
-
-
-
+        if ($request->update_payment_info) {
+            SendOrderNotificationsJob::dispatchAfterResponse((int) $order->id, 'offline_info_updated');
         } else {
-            Helpers::send_order_notification($order);
+            SendOrderNotificationsJob::dispatchAfterResponse((int) $order->id, 'status_only');
         }
 
 

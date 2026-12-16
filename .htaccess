@@ -39,6 +39,12 @@
 <IfModule mod_headers.c>
     SetEnvIf Host "^staging\." staging_host
     Header set X-Robots-Tag "noindex, nofollow" env=staging_host
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+
+    <FilesMatch "\.(?:ico|jpg|jpeg|png|gif|webp|avif|svg|css|js|woff|woff2|ttf|eot)$">
+        Header set Cache-Control "public, max-age=2592000"
+    </FilesMatch>
 </IfModule>
 
 # Hide a specific file

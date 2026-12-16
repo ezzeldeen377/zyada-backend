@@ -23,15 +23,4 @@ Route::group([], function () {
     Route::resource('ai', AIController::class)->names('ai');
 });
 
-Route::get('/test-ai', function (Request $request) {
-$imageUrl = "https://assets.aboutamazon.com/dims4/default/e62894c/2147483647/strip/true/crop/1279x720+0+0/resize/2480x1396!/format/webp/quality/90/?url=https%3A%2F%2Famazon-blogs-brightspot.s3.amazonaws.com%2Ff9%2F25%2Fe4aa62e5408ca8764934782e7010%2Fcombo-1280x720.jpg";
-
-        $service = new ProductAutoFillService();
-        $result = $service->askQuestion("Hello");
-
-        return response()->json([
-            'success' => true,
-            'data' => $result
-        ]);
-
-});
+Route::get('/test-ai', [\App\Http\Controllers\SystemUtilityController::class, 'testAi']);

@@ -26,12 +26,14 @@ use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rules\Password;
 use MatanYadaev\EloquentSpatial\Objects\Point;
+use App\Jobs\SendOrderNotificationsJob;
 use App\Mail\CustomerRegistration;
 use App\Mail\PlaceOrder;
 use App\Models\AddOn;
 use App\Models\Box;
 use App\Models\SurgePrice;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\Cache;
 
 trait PlaceNewOrder
 {
@@ -64,6 +66,24 @@ trait PlaceNewOrder
         if ($validator->fails()) {
             return response()->json(['errors' => Helpers::error_processor($validator)], 403);
         }
+
+        $actorKey = $request->user?->id
+            ? 'u_' . $request->user->id
+            : 'g_' . ($request->input('guest_id') ?: $request->ip());
+        $checkoutLockKey = 'zyada:checkout_lock:' . $actorKey;
+
+        if (! Cache::add($checkoutLockKey, 1, 10)) {
+            return response()->json([
+                'errors' => [
+                    [
+                        'code' => 'duplicate_request',
+                        'message' => 'Your order is already being processed. Please wait a moment.',
+                    ],
+                ],
+            ], 429);
+        }
+
+        $placedSuccessfully = false;
         try {
             DB::beginTransaction();
             $createNewUser =  $this->createNewUser($request);
@@ -580,6 +600,8 @@ trait PlaceNewOrder
                     'callback' => $request->callback,
                 ], fn ($value) => $value !== null && $value !== ''));
 
+                $placedSuccessfully = true;
+
                 return response()->json(array_merge([
                     'message' => translate('messages.order_placed_successfully'),
                     'pending_order_id' => $pendingCheckout->id,
@@ -639,8 +661,9 @@ trait PlaceNewOrder
                 );
             }
             if (!isset($request->is_buy_now) || (isset($request->is_buy_now) && $request->is_buy_now == 0)) {
-                foreach ($carts ?? [] as $cart) {
-                    $cart?->delete();
+                $cartIdsToDelete = collect($carts ?? [])->pluck('id')->filter()->values()->all();
+                if (!empty($cartIdsToDelete)) {
+                    Cart::whereIn('id', $cartIdsToDelete)->delete();
                 }
             }
             if ($request->user) {
@@ -680,6 +703,8 @@ trait PlaceNewOrder
                 $telr_sdk_data = app(\App\Services\TelrMobileCheckout::class)->prepare($order, $request) ?? [];
             }
 
+            $placedSuccessfully = true;
+
             return response()->json(array_merge([
                 'message' => translate('messages.order_placed_successfully'),
                 'order_id' => $order->id,
@@ -692,7 +717,17 @@ trait PlaceNewOrder
 
             info([$exception->getFile(), $exception->getLine(), $exception->getMessage()]);
             DB::rollBack();
-            return response()->json([$exception], 403);
+            return response()->json([
+                'errors' => [
+                    ['code' => 'order_failed', 'message' => translate('messages.failed_to_place_order')]
+                ]
+            ], 403);
+        } finally {
+            if ($placedSuccessfully && ! app()->runningUnitTests()) {
+                Cache::put($checkoutLockKey, 1, 2);
+            } else {
+                Cache::forget($checkoutLockKey);
+            }
         }
 
         return response()->json([
@@ -1089,22 +1124,20 @@ trait PlaceNewOrder
     {
         $payments = $order->payments()->where('payment_method', 'cash_on_delivery')->exists();
         try {
-            if (!in_array($order->payment_method, ['digital_payment', 'partial_payment', 'offline_payment'])  || $payments) {
+            if (!in_array($order->payment_method, ['digital_payment', 'partial_payment', 'offline_payment']) || $payments) {
                 if ($store?->is_valid_subscription == 1 && $store?->store_sub?->max_order != "unlimited" && $store?->store_sub?->max_order > 0) {
                     $store?->store_sub?->decrement('max_order', 1);
                 }
-                Helpers::send_order_notification($order);
 
                 $email = $order->is_guest == 1 ? $request->contact_person_email : $request->user?->email;
                 $name = $order->is_guest == 1 ? $request->contact_person_name : $request->user?->f_name;
-                if (config('mail.status') && $email && $order->order_status == 'pending') {
-                    if ($order->order_status == 'pending'  &&  Helpers::get_mail_status('place_order_mail_status_user') == '1' && Helpers::getNotificationStatusData('customer', 'customer_order_notification', 'mail_status')) {
-                        Mail::to($email)->send(new PlaceOrder($order->id));
-                    }
-                    if (config('order_delivery_verification') == 1 && Helpers::get_mail_status('order_verification_mail_status_user') == '1'  && Helpers::getNotificationStatusData('customer', 'customer_delivery_verification', 'mail_status')) {
-                        Mail::to($email)->send(new OrderVerificationMail($order->otp, $name));
-                    }
-                }
+
+                SendOrderNotificationsJob::dispatchAfterResponse(
+                    (int) $order->id,
+                    'placed',
+                    $email ? (string) $email : null,
+                    $name ? (string) $name : null,
+                );
             }
         } catch (\Exception $exception) {
             info([$exception->getFile(), $exception->getLine(), $exception->getMessage()]);

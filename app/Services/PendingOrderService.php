@@ -156,26 +156,7 @@ class PendingOrderService
             return null;
         }
 
-        try {
-            Helpers::send_order_notification($order);
-            OrderPaymentReceipt::send($order);
-            $address = json_decode((string) $order->delivery_address, true);
-
-            if (Helpers::getNotificationStatusData('customer', 'customer_delivery_verification', 'mail_status')
-                && Helpers::get_mail_status('order_verification_mail_status_user') == 1
-                && config('mail.status')
-            ) {
-                if (config('order_delivery_verification') == 1 && $order->is_guest == 0 && $order->customer) {
-                    Mail::to($order->customer->email)->send(new OrderVerificationMail($order->otp, $order->customer->f_name));
-                }
-
-                if ($order->is_guest == 1 && isset($address['contact_person_email'])) {
-                    Mail::to($address['contact_person_email'])->send(new OrderVerificationMail($order->otp, $order?->customer?->f_name));
-                }
-            }
-        } catch (\Throwable $e) {
-            info($e->getMessage());
-        }
+        \App\Jobs\SendOrderNotificationsJob::dispatchAfterResponse((int) $order->id, 'paid_pending');
 
         return $order;
     }

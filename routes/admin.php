@@ -3,39 +3,17 @@
 use App\Http\Controllers\Admin\DeliveryMan\DeliveryManController;
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\Admin\BusinessSettingsController;
+use App\Http\Controllers\SystemUtilityController;
 
 
 Route::group(['namespace' => 'Admin', 'as' => 'admin.'], function () {
 
     Route::group(['middleware' => ['admin', 'current-module', 'actch:admin_panel']], function () {
-        Route::get('/test', function () {
-            // return view('admin-views.test.VendorPanel-tax-report');
-            // return view('admin-views.test.surgeprice-setup.list');
-            // return view('admin-views.test.surgeprice-setup.emty');
-            // return view('admin-views.test.surgeprice-setup.daily-schedule');
-            // return view('admin-views.test.components');
-
-            // version-3.4
-            // return view('admin-views.test.marketing-tools');
-            // return view('admin-views.test.parcel-cancellation-setup');
-            // return view('admin-views.test.deliveryman-withdraw-transaction');
-
-            //React Landing New Page
-            // return view('admin-views.test.React_Landing.trust-section');
-            return view('admin-views.test.React_Landing.popular-clients');
-            // return view('admin-views.test.React_Landing.seller-app-download');
-            // return view('admin-views.test.React_Landing.deliveryman-app-download');
-            // return view('admin-views.test.React_Landing.banners-section');
-            // return view('admin-views.test.React_Landing.gallery-section');
-            // return view('admin-views.test.React_Landing.high-light-section');
-            // return view('admin-views.test.React_Landing.faq-section');
-
-
-        });
+        Route::get('/test', [SystemUtilityController::class, 'adminTest'])->name('test');
         Route::get('get-all-stores', 'VendorController@get_all_stores')->name('get_all_stores');
         Route::get('lang/{locale}', 'LanguageController@lang')->name('lang');
         Route::get('settings', 'SystemController@settings')->name('settings');
-        Route::post('settings', 'SystemController@settings_update');
+        Route::post('settings', 'SystemController@settings_update')->name('settings.update');
         Route::post('settings-password', 'SystemController@settings_password_update')->name('settings-password');
         Route::get('/get-store-data', 'SystemController@store_data')->name('get-store-data');
         Route::post('remove_image', 'BusinessSettingsController@remove_image')->name('remove_image');
@@ -270,9 +248,7 @@ Route::group(['namespace' => 'Admin', 'as' => 'admin.'], function () {
         });
 
 
-        Route::get('addon/system-addons', function () {
-            return to_route('admin.system-addon.index');
-        })->name('addon.index');
+        Route::get('addon/system-addons', [SystemUtilityController::class, 'systemAddonsRedirect'])->name('addon.index');
 
         Route::get('order/generate-invoice/{id}', 'OrderController@generate_invoice')->name('order.generate-invoice');
         Route::get('order/print-invoice/{id}', 'OrderController@print_invoice')->name('order.print-invoice');
@@ -343,9 +319,9 @@ Route::group(['namespace' => 'Admin', 'as' => 'admin.'], function () {
             Route::post('update-order', 'BusinessSettingsController@update_order')->name('update-order');
             Route::post('update-priority', 'BusinessSettingsController@update_priority')->name('update-priority');
             Route::get('app-settings', 'BusinessSettingsController@app_settings')->name('app-settings');
-            Route::POST('app-settings', 'BusinessSettingsController@update_app_settings')->name('app-settings');
+            Route::POST('app-settings', 'BusinessSettingsController@update_app_settings')->name('app-settings.post');
             Route::get('pages/admin-landing-page-settings/{tab?}', 'BusinessSettingsController@admin_landing_page_settings')->name('admin-landing-page-settings');
-            Route::POST('pages/admin-landing-page-settings/{tab}', 'BusinessSettingsController@update_admin_landing_page_settings')->name('admin-landing-page-settings');
+            Route::POST('pages/admin-landing-page-settings/{tab}', 'BusinessSettingsController@update_admin_landing_page_settings')->name('admin-landing-page-settings.post');
             Route::get('promotional-status/{id}/{status}', 'BusinessSettingsController@promotional_status')->name('promotional-status');
             Route::get('pages/admin-landing-page-settings/promotional-section/edit/{id}', 'BusinessSettingsController@promotional_edit')->name('promotional-edit');
             Route::post('promotional-section/update/{id}', 'BusinessSettingsController@promotional_update')->name('promotional-update');
@@ -364,7 +340,7 @@ Route::group(['namespace' => 'Admin', 'as' => 'admin.'], function () {
             Route::delete('review/delete/{review}', 'BusinessSettingsController@review_destroy')->name('review-delete');
             Route::get('pages/react-landing-page-settings/{tab?}', 'BusinessSettingsController@react_landing_page_settings')->name('react-landing-page-settings');
             Route::POST('pages/react-landing-page-settings/{tab?}',
-                'BusinessSettingsController@update_react_landing_page_settings')->name('react-landing-page-settings');
+                'BusinessSettingsController@update_react_landing_page_settings')->name('react-landing-page-settings.post');
             Route::DELETE('react-landing-page-settings/{tab}/{key}', 'BusinessSettingsController@delete_react_landing_page_settings')->name('react-landing-page-settings-delete');
             Route::get('review-react-status/{id}/{status}', 'BusinessSettingsController@review_react_status')->name('review-react-status');
             Route::get('pages/react-landing-page-settings/testimonials/review-react-list/edit/{id}', 'BusinessSettingsController@review_react_edit')->name('review-react-edit');
@@ -386,13 +362,13 @@ Route::group(['namespace' => 'Admin', 'as' => 'admin.'], function () {
             Route::post('review-react-section/update/{id}', 'BusinessSettingsController@review_react_update')->name('review-react-update');
             Route::delete('review-react/delete/{review}', 'BusinessSettingsController@review_react_destroy')->name('review-react-delete');
             Route::get('pages/flutter-landing-page-settings/{tab?}', 'BusinessSettingsController@flutter_landing_page_settings')->name('flutter-landing-page-settings');
-            Route::POST('pages/flutter-landing-page-settings/{tab}', 'BusinessSettingsController@update_flutter_landing_page_settings')->name('flutter-landing-page-settings');
+            Route::POST('pages/flutter-landing-page-settings/{tab}', 'BusinessSettingsController@update_flutter_landing_page_settings')->name('flutter-landing-page-settings.post');
             Route::get('flutter-criteria-status/{id}/{status}', 'BusinessSettingsController@flutter_criteria_status')->name('flutter-criteria-status');
             Route::get('pages/flutter-landing-page-settings/special-criteria/edit/{id}', 'BusinessSettingsController@flutter_criteria_edit')->name('flutter-criteria-edit');
             Route::post('flutter-criteria-section/update/{id}', 'BusinessSettingsController@flutter_criteria_update')->name('flutter-criteria-update');
             Route::delete('flutter/criteria/delete/{criteria}', 'BusinessSettingsController@flutter_criteria_destroy')->name('flutter-criteria-delete');
             Route::get('landing-page-settings/{tab?}', 'BusinessSettingsController@landing_page_settings')->name('landing-page-settings');
-            Route::POST('landing-page-settings/{tab}', 'BusinessSettingsController@update_landing_page_settings')->name('landing-page-settings');
+            Route::POST('landing-page-settings/{tab}', 'BusinessSettingsController@update_landing_page_settings')->name('landing-page-settings.post');
             Route::DELETE('landing-page-settings/{tab}/{key}', 'BusinessSettingsController@delete_landing_page_settings')->name('landing-page-settings-delete');
 
             Route::group(['prefix' => 'marketing', 'as' => 'marketing.'], function () {
@@ -424,7 +400,7 @@ Route::group(['namespace' => 'Admin', 'as' => 'admin.'], function () {
             Route::post('login-url-setup/update', 'BusinessSettingsController@login_url_page_update')->name('login_url_update');
 
             Route::get('email-setup/{type}/{tab?}', 'BusinessSettingsController@email_index')->name('email-setup');
-            Route::POST('email-setup/{type}/{tab?}', 'BusinessSettingsController@update_email_index')->name('email-setup');
+            Route::POST('email-setup/{type}/{tab?}', 'BusinessSettingsController@update_email_index')->name('email-setup.post');
             Route::get('email-status/{type}/{tab}/{status}', 'BusinessSettingsController@update_email_status')->name('email-status');
 
             Route::get('toggle-settings/{key}/{value}', 'BusinessSettingsController@toggle_settings')->name('toggle-settings');
@@ -439,30 +415,30 @@ Route::group(['namespace' => 'Admin', 'as' => 'admin.'], function () {
             Route::post('update-fcm-messages-rental', 'BusinessSettingsController@update_fcm_messages_rental')->name('update-fcm-messages-rental');
 
             Route::get('currency-add', 'BusinessSettingsController@currency_index')->name('currency-add');
-            Route::post('currency-add', 'BusinessSettingsController@currency_store');
+            Route::post('currency-add', 'BusinessSettingsController@currency_store')->name('currency-add.post');
             Route::get('currency-update/{id}', 'BusinessSettingsController@currency_edit')->name('currency-update');
-            Route::put('currency-update/{id}', 'BusinessSettingsController@currency_update');
+            Route::put('currency-update/{id}', 'BusinessSettingsController@currency_update')->name('currency-update.put');
             Route::delete('currency-delete/{id}', 'BusinessSettingsController@currency_delete')->name('currency-delete');
 
             Route::get('pages/business-page/terms-and-conditions', 'BusinessSettingsController@terms_and_conditions')->name('terms-and-conditions');
-            Route::post('pages/business-page/terms-and-conditions', 'BusinessSettingsController@terms_and_conditions_update');
+            Route::post('pages/business-page/terms-and-conditions', 'BusinessSettingsController@terms_and_conditions_update')->name('terms-and-conditions.post');
 
             Route::get('pages/business-page/privacy-policy', 'BusinessSettingsController@privacy_policy')->name('privacy-policy');
-            Route::post('pages/business-page/privacy-policy', 'BusinessSettingsController@privacy_policy_update');
+            Route::post('pages/business-page/privacy-policy', 'BusinessSettingsController@privacy_policy_update')->name('privacy-policy.post');
 
             Route::get('pages/business-page/about-us', 'BusinessSettingsController@about_us')->name('about-us');
-            Route::post('pages/business-page/about-us', 'BusinessSettingsController@about_us_update');
+            Route::post('pages/business-page/about-us', 'BusinessSettingsController@about_us_update')->name('about-us.post');
 
             Route::get('pages/business-page/refund', 'BusinessSettingsController@refund_policy')->name('refund');
-            Route::post('pages/business-page/refund', 'BusinessSettingsController@refund_update');
+            Route::post('pages/business-page/refund', 'BusinessSettingsController@refund_update')->name('refund.post');
             Route::get('pages/refund-policy/{status}', 'BusinessSettingsController@refund_policy_status')->name('refund-policy-status');
 
             Route::get('pages/business-page/cancelation', 'BusinessSettingsController@cancellation_policy')->name('cancelation');
-            Route::post('pages/business-page/cancelation', 'BusinessSettingsController@cancellation_policy_update');
+            Route::post('pages/business-page/cancelation', 'BusinessSettingsController@cancellation_policy_update')->name('cancelation.post');
             Route::get('pages/cancellation-policy/{status}', 'BusinessSettingsController@cancellation_policy_status')->name('cancellation-policy-status');
 
             Route::get('pages/business-page/shipping-policy', 'BusinessSettingsController@shipping_policy')->name('shipping-policy');
-            Route::post('pages/business-page/shipping-policy', 'BusinessSettingsController@shipping_policy_update');
+            Route::post('pages/business-page/shipping-policy', 'BusinessSettingsController@shipping_policy_update')->name('shipping-policy.post');
             Route::get('pages/shipping-policy/{status}', 'BusinessSettingsController@shipping_policy_status')->name('shipping-policy-status');
             // Social media
             Route::get('social-media/fetch', 'SocialMediaController@fetch')->name('social-media.fetch');
@@ -675,9 +651,7 @@ Route::group(['namespace' => 'Admin', 'as' => 'admin.'], function () {
         Route::group(['prefix' => 'apple-login', 'as' => 'apple-login.'], function () {
             Route::post('update/{service}', 'BusinessSettingsController@updateAppleLogin')->name('update');
         });
-        Route::get('store/report', function () {
-            return view('store_report');
-        });
+        Route::get('store/report', [SystemUtilityController::class, 'adminStoreReport'])->name('store.report.view');
 
         Route::group(['prefix' => 'dispatch', 'as' => 'dispatch.'], function () {
             Route::get('/', 'DashboardController@dispatch_dashboard')->name('dashboard');

@@ -49,8 +49,26 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withSchedule(function (Schedule $schedule) {
         // App\Console\Kernel is not the running console kernel on Laravel 12.
         // schedule:run (hPanel cron, every minute) is what actually fires these.
-        $setting = function (string $key) {
-            return DB::table('business_settings')->where('key', $key)->value('value');
+        $settingsMap = null;
+        $setting = function (string $key) use (&$settingsMap) {
+            if ($settingsMap === null) {
+                $settingsMap = \App\Support\ApiCache::remember('config', 'disbursement_schedule_settings', 3600, function () {
+                    return DB::table('business_settings')
+                        ->whereIn('key', [
+                            'disbursement_type',
+                            'dm_disbursement_time_period',
+                            'dm_disbursement_week_start',
+                            'dm_disbursement_create_time',
+                            'store_disbursement_time_period',
+                            'store_disbursement_week_start',
+                            'store_disbursement_create_time',
+                        ])
+                        ->pluck('value', 'key')
+                        ->all();
+                });
+            }
+
+            return $settingsMap[$key] ?? null;
         };
 
         $due = function (string $prefix) use ($setting) {
@@ -72,9 +90,15 @@ return Application::configure(basePath: dirname(__DIR__))
             ->everyMinute()
             ->when(fn () => $due('store'))
             ->withoutOverlapping();
+
+        $schedule->command('zyada:maintenance')
+            ->dailyAt('03:30')
+            ->withoutOverlapping();
     })
 
     ->withMiddleware(function (Middleware $middleware) {
+
+        $middleware->trustProxies(at: '*');
 
         $middleware->use([
             \App\Http\Middleware\PreventRequestsDuringMaintenance::class,
@@ -95,6 +119,7 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
 
         $middleware->group('api', [
+            'throttle:api',
             SubstituteBindings::class,
         ]);
 

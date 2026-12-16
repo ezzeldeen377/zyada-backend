@@ -89,8 +89,59 @@ class RouteServiceProvider extends ServiceProvider
      */
     protected function configureRateLimiting()
     {
-        RateLimiter::for('api', function (Request $request) {
-            return Limit::perMinute(600)->by(optional($request->user())->id ?: $request->ip());
+        $jsonThrottleResponse = function (Request $request, array $headers) {
+            return response()->json([
+                'errors' => [
+                    [
+                        'code' => 'too_many_requests',
+                        'message' => 'Too many requests. Please wait a moment and try again.',
+                    ],
+                ],
+            ], 429, $headers);
+        };
+
+        RateLimiter::for('api', function (Request $request) use ($jsonThrottleResponse) {
+            $key = $request->user()?->id ?? $request->user?->id ?? $request->ip();
+            return Limit::perMinute(600)->by((string) $key)->response($jsonThrottleResponse);
+        });
+
+        RateLimiter::for('auth', function (Request $request) use ($jsonThrottleResponse) {
+            $identifier = strtolower(trim((string) (
+                $request->input('email_or_phone')
+                ?? $request->input('phone')
+                ?? $request->input('email')
+                ?? ''
+            )));
+            $ip = (string) $request->ip();
+
+            return [
+                Limit::perMinute(10)->by($ip . '|' . $identifier)->response($jsonThrottleResponse),
+                Limit::perMinute(30)->by($ip)->response($jsonThrottleResponse),
+            ];
+        });
+
+        RateLimiter::for('otp', function (Request $request) use ($jsonThrottleResponse) {
+            $identifier = strtolower(trim((string) (
+                $request->input('phone')
+                ?? $request->input('email')
+                ?? $request->input('email_or_phone')
+                ?? ''
+            )));
+            $ip = (string) $request->ip();
+
+            return [
+                Limit::perMinute(5)->by($ip . '|' . $identifier)->response($jsonThrottleResponse),
+                Limit::perMinute(15)->by($ip)->response($jsonThrottleResponse),
+            ];
+        });
+
+        RateLimiter::for('checkout', function (Request $request) use ($jsonThrottleResponse) {
+            $actor = $request->user()?->id
+                ?? $request->user?->id
+                ?? $request->input('guest_id')
+                ?? $request->ip();
+
+            return Limit::perMinute(15)->by('checkout|' . $actor)->response($jsonThrottleResponse);
         });
     }
 }

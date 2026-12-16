@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\SystemUtilityController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -14,9 +15,7 @@ use Illuminate\Support\Facades\Route;
 */
 
 Route::group(['namespace' => 'Api\V1', 'middleware'=>'localization'], function () {
-      Route::get('test-api', function() {
-          return response()->json(['message' => 'API is working']);
-      });
+      Route::get('test-api', [SystemUtilityController::class, 'testApi']);
     Route::group(['prefix' => 'configurations'], function () {
         Route::get('/', 'ExternalConfigurationController@getConfiguration');
         Route::get('/get-external', 'ExternalConfigurationController@getExternalConfiguration');
@@ -37,40 +36,40 @@ Route::group(['namespace' => 'Api\V1', 'middleware'=>'localization'], function (
 
     Route::get('offline_payment_method_list', 'ConfigController@offline_payment_method_list');
     Route::group(['prefix' => 'auth', 'namespace' => 'Auth'], function () {
-        Route::post('sign-up', 'CustomerAuthController@register');
-        Route::post('login', 'CustomerAuthController@login');
-        Route::post('external-login', 'CustomerAuthController@customerLoginFromDrivemond');
-        Route::post('verify-phone', 'CustomerAuthController@verify_phone_or_email');
-        Route::post('check-phone', 'CustomerAuthController@check_phone');
-        Route::post('update-info', 'CustomerAuthController@update_info');
-        Route::post('firebase-verify-token', 'CustomerAuthController@firebase_auth_verify');
+        Route::post('sign-up', 'CustomerAuthController@register')->middleware('throttle:auth');
+        Route::post('login', 'CustomerAuthController@login')->middleware('throttle:auth');
+        Route::post('external-login', 'CustomerAuthController@customerLoginFromDrivemond')->middleware('throttle:auth');
+        Route::post('verify-phone', 'CustomerAuthController@verify_phone_or_email')->middleware('throttle:otp');
+        Route::post('check-phone', 'CustomerAuthController@check_phone')->middleware('throttle:otp');
+        Route::post('update-info', 'CustomerAuthController@update_info')->middleware('throttle:auth');
+        Route::post('firebase-verify-token', 'CustomerAuthController@firebase_auth_verify')->middleware('throttle:otp');
 
-        Route::post('forgot-password', 'PasswordResetController@reset_password_request');
-        Route::post('verify-token', 'PasswordResetController@verify_token');
-        Route::put('reset-password', 'PasswordResetController@reset_password_submit');
-        Route::put('firebase-reset-password', 'PasswordResetController@firebase_auth_verify');
+        Route::post('forgot-password', 'PasswordResetController@reset_password_request')->middleware('throttle:otp');
+        Route::post('verify-token', 'PasswordResetController@verify_token')->middleware('throttle:otp');
+        Route::put('reset-password', 'PasswordResetController@reset_password_submit')->middleware('throttle:otp');
+        Route::put('firebase-reset-password', 'PasswordResetController@firebase_auth_verify')->middleware('throttle:otp');
 
-        Route::post('guest/request','CustomerAuthController@guest_request');
+        Route::post('guest/request','CustomerAuthController@guest_request')->middleware('throttle:auth');
 
         Route::group(['prefix' => 'delivery-man','middleware' => 'actch:deliveryman_app'], function () {
-            Route::post('login', 'DeliveryManLoginController@login');
-            Route::post('store', 'DeliveryManLoginController@store');
+            Route::post('login', 'DeliveryManLoginController@login')->middleware('throttle:auth');
+            Route::post('store', 'DeliveryManLoginController@store')->middleware('throttle:auth');
 
-            Route::post('forgot-password', 'DMPasswordResetController@reset_password_request');
-            Route::post('verify-token', 'DMPasswordResetController@verify_token');
-            Route::post('firebase-verify-token', 'DMPasswordResetController@firebase_auth_verify');
-            Route::put('reset-password', 'DMPasswordResetController@reset_password_submit');
+            Route::post('forgot-password', 'DMPasswordResetController@reset_password_request')->middleware('throttle:otp');
+            Route::post('verify-token', 'DMPasswordResetController@verify_token')->middleware('throttle:otp');
+            Route::post('firebase-verify-token', 'DMPasswordResetController@firebase_auth_verify')->middleware('throttle:otp');
+            Route::put('reset-password', 'DMPasswordResetController@reset_password_submit')->middleware('throttle:otp');
         });
         Route::group(['prefix' => 'vendor','middleware' => 'actch:vendor_app'], function () {
-            Route::post('login', 'VendorLoginController@login');
-            Route::post('forgot-password', 'VendorPasswordResetController@reset_password_request');
-            Route::post('verify-token', 'VendorPasswordResetController@verify_token');
-            Route::put('reset-password', 'VendorPasswordResetController@reset_password_submit');
-            Route::post('register','VendorLoginController@register');
+            Route::post('login', 'VendorLoginController@login')->middleware('throttle:auth');
+            Route::post('forgot-password', 'VendorPasswordResetController@reset_password_request')->middleware('throttle:otp');
+            Route::post('verify-token', 'VendorPasswordResetController@verify_token')->middleware('throttle:otp');
+            Route::put('reset-password', 'VendorPasswordResetController@reset_password_submit')->middleware('throttle:otp');
+            Route::post('register','VendorLoginController@register')->middleware('throttle:auth');
         });
 
-        Route::post('social-login', 'SocialAuthController@social_login');
-        Route::post('social-register', 'SocialAuthController@social_register');
+        Route::post('social-login', 'SocialAuthController@social_login')->middleware('throttle:auth');
+        Route::post('social-register', 'SocialAuthController@social_register')->middleware('throttle:auth');
     });
 
     //Store Subscription
@@ -138,9 +137,9 @@ Route::group(['namespace' => 'Api\V1', 'middleware'=>'localization'], function (
             Route::post('add-return-date', 'DeliverymanController@addReturnDate');
 
 
-            Route::post('make-collected-cash-payment', 'DeliverymanController@make_payment')->name('make_payment');
-            Route::post('make-wallet-adjustment', 'DeliverymanController@make_wallet_adjustment')->name('make_wallet_adjustment');
-            Route::get('wallet-payment-list', 'DeliverymanController@wallet_payment_list')->name('wallet_payment_list');
+            Route::post('make-collected-cash-payment', 'DeliverymanController@make_payment')->name('dm.make_payment');
+            Route::post('make-wallet-adjustment', 'DeliverymanController@make_wallet_adjustment')->name('dm.make_wallet_adjustment');
+            Route::get('wallet-payment-list', 'DeliverymanController@wallet_payment_list')->name('dm.wallet_payment_list');
             Route::get('wallet-provided-earning-list', 'DeliverymanController@wallet_provided_earning_list')->name('wallet_provided_earning_list');
 
 
@@ -230,13 +229,13 @@ Route::group(['namespace' => 'Api\V1', 'middleware'=>'localization'], function (
         });
        // advertisement
         Route::group([ 'prefix' => 'advertisement', 'as' => 'advertisement.'], function () {
-            Route::get('/', 'AdvertisementController@index');
-            Route::get('details/{id}', 'AdvertisementController@show');
-            Route::delete('delete/{id}', 'AdvertisementController@destroy');
-            Route::post('store', 'AdvertisementController@store');
-            Route::post('update/{id}', 'AdvertisementController@update');
+            Route::get('/', 'AdvertisementController@index')->name('index');
+            Route::get('details/{id}', 'AdvertisementController@show')->name('details');
+            Route::delete('delete/{id}', 'AdvertisementController@destroy')->name('delete');
+            Route::post('store', 'AdvertisementController@store')->name('store');
+            Route::post('update/{id}', 'AdvertisementController@update')->name('update');
             Route::put('/status', 'AdvertisementController@status')->name('status');
-            Route::post('copy-add-post', 'AdvertisementController@copyAddPost');
+            Route::post('copy-add-post', 'AdvertisementController@copyAddPost')->name('copy-add-post');
 
         });
 
@@ -408,10 +407,10 @@ Route::group(['namespace' => 'Api\V1', 'middleware'=>'localization'], function (
                 Route::get('list', 'OrderController@get_order_list');
                 Route::get('running-orders', 'OrderController@get_running_orders');
                 Route::get('details', 'OrderController@get_order_details');
-                Route::post('place', 'OrderController@place_order');
+                Route::post('place', 'OrderController@place_order')->middleware('throttle:checkout');
                 Route::get('pending-status', 'OrderController@pending_status');
                 Route::post('get-Tax', 'OrderController@getTaxFromCart');
-                Route::post('prescription/place', 'OrderController@prescription_place_order');
+                Route::post('prescription/place', 'OrderController@prescription_place_order')->middleware('throttle:checkout');
                 Route::put('cancel', 'OrderController@cancel_order');
                 Route::post('refund-request', 'OrderController@refund_request');
                 Route::get('refund-reasons', 'OrderController@refund_reasons');

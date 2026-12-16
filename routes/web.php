@@ -16,7 +16,7 @@ use App\Http\Controllers\FlutterwaveV3Controller;
 use App\Http\Controllers\PaypalPaymentController;
 use App\Http\Controllers\StripePaymentController;
 use App\Http\Controllers\SslCommerzPaymentController;
-use Illuminate\Support\Facades\Http;
+use App\Http\Controllers\SystemUtilityController;
 
 /*
 |--------------------------------------------------------------------------
@@ -59,13 +59,7 @@ Route::post('verify-otp', 'LoginController@verify_token')->name('verify-otp');
 Route::post('reset-password-submit', 'LoginController@reset_password_submit')->name('reset-password-submit');
 Route::get('otp-resent', 'LoginController@otp_resent')->name('otp_resent');
 
-Route::get('authentication-failed', function () {
-    $errors = [];
-    array_push($errors, ['code' => 'auth-001', 'message' => 'Unauthenticated.']);
-    return response()->json([
-        'errors' => $errors,
-    ], 401);
-})->name('authentication-failed');
+Route::get('authentication-failed', [SystemUtilityController::class, 'authenticationFailed'])->name('authentication-failed');
 
 Route::group(['prefix' => 'payment-mobile'], function () {
     Route::get('/', 'PaymentController@payment')->name('payment-mobile');
@@ -88,11 +82,11 @@ if (!$is_published) {
         //SSLCOMMERZ
         Route::group(['prefix' => 'sslcommerz', 'as' => 'sslcommerz.'], function () {
             Route::get('pay', [SslCommerzPaymentController::class, 'index'])->name('pay');
-            Route::post('success', [SslCommerzPaymentController::class, 'success'])
+            Route::post('success', [SslCommerzPaymentController::class, 'success'])->name('success')
                 ->withoutMiddleware([\App\Http\Middleware\VerifyCsrfToken::class]);
-            Route::post('failed', [SslCommerzPaymentController::class, 'failed'])
+            Route::post('failed', [SslCommerzPaymentController::class, 'failed'])->name('failed')
                 ->withoutMiddleware([\App\Http\Middleware\VerifyCsrfToken::class]);
-            Route::post('canceled', [SslCommerzPaymentController::class, 'canceled'])
+            Route::post('canceled', [SslCommerzPaymentController::class, 'canceled'])->name('canceled')
                 ->withoutMiddleware([\App\Http\Middleware\VerifyCsrfToken::class]);
         });
 
@@ -132,8 +126,8 @@ if (!$is_published) {
 
         //SENANG-PAY
         Route::group(['prefix' => 'senang-pay', 'as' => 'senang-pay.'], function () {
-            Route::get('pay', [SenangPayController::class, 'index']);
-            Route::any('callback', [SenangPayController::class, 'return_senang_pay']);
+            Route::get('pay', [SenangPayController::class, 'index'])->name('pay');
+            Route::any('callback', [SenangPayController::class, 'return_senang_pay'])->name('callback');
         });
 
         //PAYTM
@@ -212,12 +206,9 @@ Route::group(['prefix' => 'payment/telr', 'as' => 'telr.'], function () {
 });
 
 
-Route::get('/test', function () {
-dd('Hello tester');
-});
+Route::get('/test', [SystemUtilityController::class, 'debugTest']);
 
-Route::get('module-test', function () {
-});
+Route::get('module-test', [SystemUtilityController::class, 'moduleTest']);
 
 //Restaurant Registration
 Route::group(['prefix' => 'vendor', 'as' => 'restaurant.'], function () {
@@ -240,17 +231,4 @@ Route::group(['prefix' => 'deliveryman', 'as' => 'deliveryman.'], function () {
 
 });
 
-Route::get('/image-proxy', function () {
-    $url = request('url');
-    if (!$url) {
-        abort(400, 'Missing url parameter');
-    }
-
-    $response = Http::withHeaders([
-        'User-Agent' => 'Laravel-Image-Proxy'
-    ])->get($url);
-
-    return response($response->body(), $response->status())
-        ->header('Content-Type', $response->header('Content-Type'))
-        ->header('Access-Control-Allow-Origin', '*');
-});
+Route::get('/image-proxy', [SystemUtilityController::class, 'imageProxy']);
