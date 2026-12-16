@@ -455,6 +455,52 @@ class Helpers
     {
         $storage = [];
         if ($multi_data == true) {
+            $itemModels = collect($data)->filter(fn ($m) => $m instanceof \Illuminate\Database\Eloquent\Model);
+            if ($itemModels->isNotEmpty()) {
+                $eloquentCol = new \Illuminate\Database\Eloquent\Collection($itemModels->all());
+                $eloquentCol->loadMissing(['module', 'store.storeConfig', 'store.discount', 'unit']);
+                if ($eloquentCol->first() instanceof \App\Models\Item) {
+                    $eloquentCol->loadMissing(['pharmacy_item_details', 'ecommerce_item_details', 'nutritions', 'allergies', 'generic', 'taxVats']);
+                }
+            }
+
+            // Batch-load Categories, AddOns, FlashSaleItems, and Taxes once before the loop
+            $allCategoryIds = [];
+            $allAddonIds = [];
+            $allItemIds = [];
+            $allTaxIds = [];
+            foreach ($data as $it) {
+                $allItemIds[] = $it['id'];
+                foreach (json_decode($it['category_ids'] ?? '[]') ?? [] as $cv) {
+                    if (isset($cv->id)) {
+                        $allCategoryIds[] = $cv->id;
+                    }
+                }
+                foreach (json_decode($it['add_ons'] ?? '[]', true) ?? [] as $aid) {
+                    $allAddonIds[] = $aid;
+                }
+                if ($it->relationLoaded('taxVats') && $it->taxVats) {
+                    foreach ($it->taxVats as $tv) {
+                        $allTaxIds[] = $tv->tax_id;
+                    }
+                }
+            }
+
+            $categoriesMap = !empty($allCategoryIds)
+                ? Category::whereIn('id', array_unique($allCategoryIds))->pluck('name', 'id')
+                : collect();
+            $addonsMap = !empty($allAddonIds)
+                ? AddOn::whereIn('id', array_unique($allAddonIds))->active()->get()->keyBy('id')
+                : collect();
+            $flashSalesMap = !empty($allItemIds)
+                ? FlashSaleItem::Active()->whereHas('flashSale', function ($query) {
+                    $query->Active()->Running();
+                })->whereIn('item_id', array_unique($allItemIds))->get()->keyBy('item_id')
+                : collect();
+            $taxesMap = !empty($allTaxIds)
+                ? \Modules\TaxModule\Entities\Tax::whereIn('id', array_unique($allTaxIds))->get(['id', 'name', 'tax_rate'])->keyBy('id')
+                : collect();
+
             foreach ($data as $item) {
                 $variations = [];
                 if ($item->title) {
@@ -481,13 +527,14 @@ class Helpers
                 $item['recommended'] = (int)$item->recommended;
                 $categories = [];
                 foreach (json_decode($item['category_ids']) as $value) {
-                    $category_name = Category::where('id', $value->id)->pluck('name');
-                    $categories[] = ['id' => (string)$value->id, 'position' => $value->position, 'name' => data_get($category_name, '0', 'NA')];
+                    $categories[] = ['id' => (string)$value->id, 'position' => $value->position, 'name' => $categoriesMap->get($value->id, 'NA')];
                 }
                 $item['category_ids'] = $categories;
                 $item['attributes'] = json_decode($item['attributes']);
                 $item['choice_options'] = json_decode($item['choice_options']);
-                $item['add_ons'] = self::addon_data_formatting(AddOn::whereIn('id', json_decode($item['add_ons'], true))->active()->get(), true, $trans, $local);
+                $itemAddonIds = json_decode($item['add_ons'], true) ?? [];
+                $itemAddons = !empty($itemAddonIds) ? $addonsMap->only($itemAddonIds)->values() : collect();
+                $item['add_ons'] = self::addon_data_formatting($itemAddons, true, $trans, $local);
                 foreach (json_decode($item['variations'], true) ?? [] as $var) {
                     array_push($variations, [
                         'type' => $var['type'],
@@ -501,10 +548,7 @@ class Helpers
                 $item['store_name'] = $item->store?->name;
                 $item['is_campaign'] = $item->store?->campaigns_count > 0 ? 1 : 0;
                 $item['zone_id'] = $item->store?->zone_id;
-                $running_flash_sale = FlashSaleItem::Active()->whereHas('flashSale', function ($query) {
-                    $query->Active()->Running();
-                })
-                    ->where(['item_id' => $item['id']])->first();
+                $running_flash_sale = $flashSalesMap->get($item['id']);
                 $item['flash_sale'] = (int)((($running_flash_sale && ($running_flash_sale->available_stock > 0)) ? 1 : 0));
                 $item['item_count'] = (int)$item->item_count;
                 $item['expiration_date'] = $item->expiration_date ? \Carbon\Carbon::parse($item->expiration_date)->format('Y-m-d') : null;
@@ -545,14 +589,15 @@ class Helpers
 
                 $item->store['self_delivery_system'] = (int)$item->store->sub_self_delivery;
 
-                $item['nutritions_name'] = $item?->nutritions ? Nutrition::whereIn('id', $item?->nutritions->pluck('id'))->pluck('nutrition') : null;
-                $item['allergies_name'] = $item?->allergies ? Allergy::whereIn('id', $item?->allergies->pluck('id'))->pluck('allergy') : null;
-                $item['generic_name'] = $item?->generic ? GenericName::whereIn('id', $item?->generic->pluck('id'))->pluck('generic_name') : null;
+                $item['nutritions_name'] = $item?->nutritions ? $item->nutritions->pluck('nutrition')->values() : null;
+                $item['allergies_name'] = $item?->allergies ? $item->allergies->pluck('allergy')->values() : null;
+                $item['generic_name'] = $item?->generic ? $item->generic->pluck('generic_name')->values() : null;
 
+                $itemTaxIds = ($item->relationLoaded('taxVats') && $item->taxVats)
+                    ? $item->taxVats->pluck('tax_id')->all()
+                    : ($item?->taxVats ? $item->taxVats()->pluck('tax_id')->toArray() : []);
 
-                $item['tax_data'] = $item?->taxVats ? $item?->taxVats()->pluck('tax_id')->toArray() : [];
-
-                $item['tax_data'] = \Modules\TaxModule\Entities\Tax::whereIn('id', $item['tax_data'])->get(['id', 'name', 'tax_rate']);
+                $item['tax_data'] = !empty($itemTaxIds) ? $taxesMap->only($itemTaxIds)->values() : collect();
                 unset($item['taxVats']);
 
                 $distance = null;
@@ -1071,9 +1116,13 @@ class Helpers
     {
         $storage = [];
         if ($multi_data == true) {
+            $models = collect($data)->filter(fn ($m) => $m instanceof \Illuminate\Database\Eloquent\Model);
+            if ($models->isNotEmpty()) {
+                (new \Illuminate\Database\Eloquent\Collection($models->all()))->loadMissing(['storeConfig', 'module', 'schedules']);
+            }
+            $extra_packaging_data = self::get_business_settings('extra_packaging_data');
             foreach ($data as $item) {
 
-                $item->load('storeConfig');
                 $ratings = StoreLogic::calculate_store_rating($item['rating']);
                 $item['ratings'] = $item?->rating ?? [];
                 unset($item['rating']);
@@ -1084,7 +1133,6 @@ class Helpers
                 $item['total_campaigns'] = $item['campaigns_count'];
                 $item['is_recommended'] = false;
                 $item['halal_tag_status'] =   (bool) $item?->storeConfig?->halal_tag_status;
-                $extra_packaging_data = self::get_business_settings('extra_packaging_data');
 
                 $item['extra_packaging_status'] =   (bool) (!empty($extra_packaging_data) && data_get($extra_packaging_data,$item->module->module_type)=='1')?$item?->storeConfig?->extra_packaging_status:false;
                 $item['extra_packaging_amount'] =   (float) (!empty($extra_packaging_data) && (data_get($extra_packaging_data,$item->module->module_type)=='1') && ($item?->storeConfig?->extra_packaging_status == '1'))?$item?->storeConfig?->extra_packaging_amount:0;
@@ -1102,7 +1150,7 @@ class Helpers
             }
             $data = $storage;
         } else {
-            $data->load('storeConfig');
+            $data->loadMissing(['storeConfig', 'module', 'schedules']);
             $data['is_recommended'] = false;
             $data['minimum_stock_for_warning'] =   (int) $data?->storeConfig?->minimum_stock_for_warning ?? 0;
             $data['halal_tag_status'] =   (bool) $data?->storeConfig?->halal_tag_status;

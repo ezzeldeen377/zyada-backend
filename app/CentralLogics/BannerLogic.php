@@ -39,16 +39,38 @@ class BannerLogic
             }
 
             $banners = $banners->get();
+            $storeIds = $banners->where('type', 'store_wise')->pluck('data')->filter()->unique()->values()->all();
+            $itemIds = $banners->where('type', 'item_wise')->pluck('data')->filter()->unique()->values()->all();
+
+            $storesById = !empty($storeIds)
+                ? Store::active()
+                    ->with(['storeConfig', 'module', 'schedules'])
+                    ->when(config('module.current_module_data'), function ($query) {
+                        $query->whereHas('zone.modules', function ($query) {
+                            $query->where('modules.id', config('module.current_module_data')['id']);
+                        });
+                    })
+                    ->whereIn('id', $storeIds)
+                    ->get()
+                    ->keyBy('id')
+                : collect();
+
+            $itemsById = !empty($itemIds)
+                ? Item::active()
+                    ->when(config('module.current_module_data'), function ($query) use ($zone_id_arr) {
+                        $query->whereHas('module.zones', function ($query) use ($zone_id_arr) {
+                            $query->whereIn('zones.id', $zone_id_arr);
+                        });
+                    })
+                    ->whereIn('id', $itemIds)
+                    ->get()
+                    ->keyBy('id')
+                : collect();
+
             $data = [];
             foreach ($banners ?? [] as $banner) {
                 if ($banner->type == 'store_wise') {
-                    $store = Store::active()
-                        ->when(config('module.current_module_data'), function ($query) {
-                            $query->whereHas('zone.modules', function ($query) {
-                                $query->where('modules.id', config('module.current_module_data')['id']);
-                            });
-                        })
-                        ->find($banner->data);
+                    $store = $storesById->get($banner->data);
                     if ($store) {
                         $data[] = [
                             'id' => $banner->id,
@@ -56,20 +78,14 @@ class BannerLogic
                             'type' => $banner->type,
                             'image' => $banner->image,
                             'link' => null,
-                            'store' => $store ? Helpers::store_data_formatting($store, false) : null,
+                            'store' => Helpers::store_data_formatting($store, false),
                             'item' => null,
                             'image_full_url' => $banner->image_full_url,
                         ];
                     }
                 }
                 if ($banner->type == 'item_wise') {
-                    $item = Item::active()
-                        ->when(config('module.current_module_data'), function ($query) use ($zone_id_arr) {
-                            $query->whereHas('module.zones', function ($query) use ($zone_id_arr) {
-                                $query->whereIn('zones.id', $zone_id_arr);
-                            });
-                        })
-                        ->find($banner->data);
+                    $item = $itemsById->get($banner->data);
                     $data[] = [
                         'id' => $banner->id,
                         'title' => $banner->title,
