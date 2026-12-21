@@ -39,6 +39,11 @@ class WalletController extends Controller
     }
     public function w_request(Request $request)
     {
+        if (\App\Services\TelrAccountsApiService::isStoreAutoPayoutActive(Helpers::get_store_data())) {
+            Toastr::warning(translate('messages.manual_withdraw_disabled_telr_auto_payout'));
+            return redirect()->back();
+        }
+
         $method = WithdrawalMethod::find($request['withdraw_method']);
         $fields = array_column($method->method_fields, 'input_name');
         $values = $request->all();

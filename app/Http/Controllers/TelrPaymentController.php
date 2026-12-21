@@ -2,8 +2,12 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Order;
 use App\Models\PaymentRequest;
+use App\Models\PendingOrderCheckout;
+use App\Models\Store;
 use App\Services\TelrPaymentService;
+use App\Services\TelrPayoutVerificationService;
 use App\Traits\Processor;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -45,7 +49,8 @@ class TelrPaymentController extends Controller
 
         try {
             $payer = json_decode($payment->payer_information ?: '{}');
-            $response = $this->telr->create($payment, $urls, $payer);
+            $splits = $this->resolvePaymentSplits($payment);
+            $response = $this->telr->create($payment, $urls, $payer, $splits);
             $reference = data_get($response, 'order.ref');
             $url = data_get($response, 'order.url');
             if (! $reference || ! $url) {
@@ -111,6 +116,52 @@ class TelrPaymentController extends Controller
         }
 
         return response()->json(['received' => true]);
+    }
+
+    public function payoutWebhook(Request $request, TelrPayoutVerificationService $verificationService): JsonResponse
+    {
+        if (! $verificationService->verifyWebhookRequest($request)) {
+            return response()->json(['message' => 'Invalid Telr payout webhook signature.'], 400);
+        }
+
+        try {
+            $record = $verificationService->handleWebhookAlert($request->all());
+
+            return response()->json([
+                'received' => true,
+                'payout_id' => $record->telr_payout_id,
+                'status' => $record->status,
+            ]);
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 400);
+        } catch (\Throwable $e) {
+            Log::error('Telr payout webhook processing failed.', ['error' => $e->getMessage()]);
+
+            return response()->json(['message' => 'Payout webhook processing error.'], 500);
+        }
+    }
+
+    private function resolvePaymentSplits(PaymentRequest $payment): array
+    {
+        $amount = (float) $payment->payment_amount;
+        if ($payment->attribute === 'pending_order') {
+            $pending = PendingOrderCheckout::find($payment->attribute_id);
+            $store = $pending?->store_id ? Store::find($pending->store_id) : null;
+            $orderAttrs = $pending?->payload['order_attributes'] ?? [];
+            $platformFees = (float) ($pending?->digital_payment_fee ?? 0) + (float) ($orderAttrs['additional_charge'] ?? 0);
+
+            return TelrPaymentService::buildVendorSplits($store, max(0, $amount - $platformFees), $platformFees, $amount);
+        }
+
+        if ($payment->attribute === 'order') {
+            $order = Order::find($payment->attribute_id);
+            $store = $order?->store_id ? Store::find($order->store_id) : null;
+            $platformFees = (float) ($order?->digital_payment_fee ?? 0) + (float) ($order?->additional_charge ?? 0);
+
+            return TelrPaymentService::buildVendorSplits($store, max(0, $amount - $platformFees), $platformFees, $amount);
+        }
+
+        return [];
     }
 
     private function handleReturn(Request $request, string $result): RedirectResponse

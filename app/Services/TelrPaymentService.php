@@ -2,7 +2,9 @@
 
 namespace App\Services;
 
+use App\Models\BusinessSetting;
 use App\Models\PaymentRequest;
+use App\Models\Store;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -34,7 +36,7 @@ class TelrPaymentService
 
     public function __construct(private readonly array $config) {}
 
-    public function createPayload(PaymentRequest $payment, array $returnUrls, object|array|null $payer = null): array
+    public function createPayload(PaymentRequest $payment, array $returnUrls, object|array|null $payer = null, array $splits = []): array
     {
         $payer = is_object($payer) ? get_object_vars($payer) : ($payer ?? []);
         $amount = number_format((float) $payment->payment_amount, 2, '.', '');
@@ -77,6 +79,10 @@ class TelrPaymentService
             }
         }
 
+        if (! empty($splits)) {
+            $payload['splits'] = $splits;
+        }
+
         return $payload;
     }
 
@@ -90,9 +96,9 @@ class TelrPaymentService
         ];
     }
 
-    public function create(PaymentRequest $payment, array $returnUrls, object|array|null $payer = null): array
+    public function create(PaymentRequest $payment, array $returnUrls, object|array|null $payer = null, array $splits = []): array
     {
-        return $this->post($this->createPayload($payment, $returnUrls, $payer));
+        return $this->post($this->createPayload($payment, $returnUrls, $payer, $splits));
     }
 
     public function check(string $reference): array
@@ -104,7 +110,7 @@ class TelrPaymentService
      * Payload for the Telr Mobile SDK createOrder API (POST /api/v1/orders),
      * whose response carries the _links.auth / _links.self URLs the native SDK needs.
      */
-    public function createMobilePayload(PaymentRequest $payment, array $customer, ?string $webhookUrl = null): array
+    public function createMobilePayload(PaymentRequest $payment, array $customer, ?string $webhookUrl = null, array $splits = []): array
     {
         $payload = [
             'transactionType' => 'SALE',
@@ -122,23 +128,65 @@ class TelrPaymentService
             $payload['webhooks'] = [['url' => $webhookUrl]];
         }
 
+        if (! empty($splits)) {
+            $payload['splits'] = $splits;
+        }
+
         return $payload;
     }
 
-    public function createMobileOrder(PaymentRequest $payment, array $customer, ?string $webhookUrl = null): array
+    public function createMobileOrder(PaymentRequest $payment, array $customer, ?string $webhookUrl = null, array $splits = []): array
     {
         /** @var Response $response */
         $response = Http::withBasicAuth($this->required('store_id'), $this->mobileApiKey())
             ->acceptJson()
             ->asJson()
             ->timeout(15)
-            ->post(self::MOBILE_ENDPOINT, $this->createMobilePayload($payment, $customer, $webhookUrl));
+            ->post(self::MOBILE_ENDPOINT, $this->createMobilePayload($payment, $customer, $webhookUrl, $splits));
 
         if (! $response->successful() || ! is_array($response->json())) {
             throw new RuntimeException('Telr mobile order API request failed.');
         }
 
         return $response->json();
+    }
+
+    /**
+     * Build Telr Split Payments array per docs.telr.com when global + store auto-payout is active.
+     * Primary merchant (id: 0) retains platform commission & fees; sub-merchant receives remaining.
+     */
+    public static function buildVendorSplits(?Store $store, float $orderSubtotal, float $platformFees, float $totalPaymentAmount): array
+    {
+        if (! TelrAccountsApiService::shouldAttachCheckoutSplits($store) || $totalPaymentAmount <= 0) {
+            return [];
+        }
+
+        $commissionPct = $store->comission !== null
+            ? (float) $store->comission
+            : (float) (BusinessSetting::where('key', 'admin_commission')->value('value') ?? 0);
+
+        $commissionAmount = $store->store_business_model === 'subscription'
+            ? 0.0
+            : round(max(0, $orderSubtotal) * ($commissionPct / 100), 2);
+
+        $platformShare = round(max(0, $commissionAmount + max(0, $platformFees)), 2);
+
+        // Telr blocks flat splits >= total transaction value
+        if ($platformShare >= round($totalPaymentAmount, 2)) {
+            return [];
+        }
+
+        $splitId = (int) $store->telr_split_id;
+        if ($platformShare <= 0) {
+            return [
+                ['id' => $splitId, 'type' => 'percentage', 'value' => '100'],
+            ];
+        }
+
+        return [
+            ['id' => 0, 'type' => 'flat', 'value' => number_format($platformShare, 2, '.', '')],
+            ['id' => $splitId, 'type' => 'remaining'],
+        ];
     }
 
     public static function extractMobileLinks(array $response): ?array

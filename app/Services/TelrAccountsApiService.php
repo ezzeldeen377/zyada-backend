@@ -1,0 +1,142 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\BusinessSetting;
+use App\Models\Store;
+use Illuminate\Http\Client\Response;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use RuntimeException;
+
+class TelrAccountsApiService
+{
+    private const BASE_URL = 'https://secure.telr.com/api/v1/accounts';
+
+    public function __construct(private readonly array $config) {}
+
+    public static function fromAddonSettings(): ?self
+    {
+        try {
+            $config = DB::table('addon_settings')
+                ->where('key_name', 'telr')
+                ->where('settings_type', 'payment_config')
+                ->first();
+        } catch (\Throwable) {
+            return null;
+        }
+
+        if (! $config) {
+            return null;
+        }
+
+        $mode = $config->mode ?: 'test';
+        $values = json_decode($config->{$mode . '_values'} ?? '{}', true);
+        if (! is_array($values)) {
+            return null;
+        }
+
+        return new self(array_merge($values, ['mode' => $mode]));
+    }
+
+    public static function isAutoPayoutEnabledGlobally(): bool
+    {
+        try {
+            $val = BusinessSetting::where('key', 'telr_auto_payout_status')->value('value');
+
+            return (string) $val === '1';
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    public static function isStoreAutoPayoutActive(?Store $store): bool
+    {
+        return self::isAutoPayoutEnabledGlobally()
+            && $store !== null
+            && (bool) $store->telr_payout_enabled
+            && ! empty($store->telr_account_id);
+    }
+
+    public static function shouldAttachCheckoutSplits(?Store $store): bool
+    {
+        return self::isAutoPayoutEnabledGlobally()
+            && $store !== null
+            && (bool) $store->telr_payout_enabled
+            && ! empty($store->telr_split_id)
+            && is_numeric($store->telr_split_id)
+            && (int) $store->telr_split_id > 0;
+    }
+
+    public function payoutWebhookSecret(): string
+    {
+        return trim((string) ($this->config['payout_webhook_secret'] ?? $this->config['webhook_secret'] ?? ''));
+    }
+
+    /**
+     * GET https://secure.telr.com/api/v1/accounts
+     */
+    public function getAccounts(): array
+    {
+        return $this->get(self::BASE_URL);
+    }
+
+    /**
+     * GET https://secure.telr.com/api/v1/accounts/{accountId}/payouts
+     */
+    public function getAccountPayouts(string $accountId, array $query = []): array
+    {
+        $url = self::BASE_URL . '/' . rawurlencode($accountId) . '/payouts';
+
+        return $this->get($url, $query);
+    }
+
+    /**
+     * GET https://secure.telr.com/api/v1/accounts/{accountId}/payouts/{payoutId}/transactions
+     */
+    public function getPayoutTransactions(string $accountId, string $payoutId): array
+    {
+        $url = self::BASE_URL . '/' . rawurlencode($accountId) . '/payouts/' . rawurlencode($payoutId) . '/transactions';
+
+        return $this->get($url);
+    }
+
+    private function get(string $url, array $query = []): array
+    {
+        /** @var Response $response */
+        $response = Http::withBasicAuth($this->storeId(), $this->serviceApiKey())
+            ->acceptJson()
+            ->timeout(20)
+            ->get($url, $query);
+
+        if (! $response->successful() || ! is_array($response->json())) {
+            throw new RuntimeException(
+                'Telr Accounts API request failed (' . $response->status() . '): ' . substr($response->body(), 0, 300)
+            );
+        }
+
+        return $response->json();
+    }
+
+    private function storeId(): string
+    {
+        $storeId = trim((string) ($this->config['store_id'] ?? ''));
+        if ($storeId === '') {
+            throw new RuntimeException('Telr store_id is not configured.');
+        }
+
+        return $storeId;
+    }
+
+    private function serviceApiKey(): string
+    {
+        foreach (['service_api_key', 'mobile_api_key', 'authkey'] as $key) {
+            $value = trim((string) ($this->config[$key] ?? ''));
+            if ($value !== '') {
+                return $value;
+            }
+        }
+
+        throw new RuntimeException('Telr service_api_key is not configured.');
+    }
+}

@@ -177,6 +177,8 @@ class Store extends Model
         'gst_status'=>'boolean',
         'pos_system'=>'boolean',
         'cutlery'=>'boolean',
+        'telr_payout_enabled'=>'boolean',
+        'telr_linked_at'=>'datetime',
         'self_delivery_system'=>'integer',
         'open'=>'integer',
         'gst_code'=>'string',

@@ -7,7 +7,6 @@ use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Schema;
-use Symfony\Component\Process\Process;
 
 class ZyadaMaintenanceCommand extends Command
 {
@@ -123,48 +122,84 @@ class ZyadaMaintenanceCommand extends Command
 
         File::ensureDirectoryExists($backupDir, 0700, true);
 
-        $cnfFile = tempnam(sys_get_temp_dir(), 'zyada_my_');
-        if ($cnfFile === false) {
-            $this->error('Unable to create temporary MySQL defaults file.');
-            return;
-        }
-
-        @chmod($cnfFile, 0600);
-
-        $host = ltrim((string) ($conn['host'] ?? 'localhost'), 'p:');
-        $port = (string) ($conn['port'] ?? '3306');
-        $user = (string) ($conn['username'] ?? '');
-        $pass = (string) ($conn['password'] ?? '');
-
-        $quote = static fn (string $v): string => '"' . str_replace(['\\', '"', "\n", "\r"], ['\\\\', '\\"', '', ''], $v) . '"';
-        $ini = "[client]\n"
-            . 'host=' . $quote($host) . "\n"
-            . 'port=' . $quote($port) . "\n"
-            . 'user=' . $quote($user) . "\n"
-            . 'password=' . $quote($pass) . "\n";
-
-        file_put_contents($cnfFile, $ini);
-
         $stamp = now()->format('Ymd_His');
         $targetFile = "{$backupDir}/{$dbName}-daily-{$stamp}.sql.gz";
 
+        $gz = @gzopen($targetFile, 'wb6');
+        if ($gz === false) {
+            $this->error("Unable to open backup file for writing: {$targetFile}");
+            return;
+        }
+
         try {
-            $cmd = sprintf(
-                'mysqldump --defaults-extra-file=%s --single-transaction --no-tablespaces %s | gzip > %s',
-                escapeshellarg($cnfFile),
-                escapeshellarg($dbName),
-                escapeshellarg($targetFile)
-            );
+            $pdo = DB::connection($defaultConnection)->getPdo();
+            gzwrite($gz, "-- Zyada Daily Backup for `{$dbName}` at " . now()->toIso8601String() . "\n");
+            gzwrite($gz, "SET NAMES utf8mb4;\nSET FOREIGN_KEY_CHECKS=0;\n\n");
 
-            $process = Process::fromShellCommandline($cmd);
-            $process->setTimeout(300);
-            $process->run();
+            $tablesStmt = $pdo->query('SHOW FULL TABLES WHERE Table_type = "BASE TABLE"');
+            $tables = $tablesStmt ? $tablesStmt->fetchAll(\PDO::FETCH_NUM) : [];
 
-            if (! $process->isSuccessful()) {
-                @unlink($targetFile);
-                $this->error('MySQL backup failed: ' . trim($process->getErrorOutput()));
-                return;
+            foreach ($tables as $tableRow) {
+                $table = (string) ($tableRow[0] ?? '');
+                if ($table === '') {
+                    continue;
+                }
+
+                $quotedTable = '`' . str_replace('`', '``', $table) . '`';
+                $createStmt = $pdo->query("SHOW CREATE TABLE {$quotedTable}");
+                $createRow = $createStmt ? $createStmt->fetch(\PDO::FETCH_ASSOC) : null;
+                $createSql = $createRow['Create Table'] ?? null;
+
+                if (! $createSql) {
+                    continue;
+                }
+
+                gzwrite($gz, "DROP TABLE IF EXISTS {$quotedTable};\n{$createSql};\n\n");
+
+                $offset = 0;
+                $chunkSize = 500;
+                while (true) {
+                    $rowsStmt = $pdo->query("SELECT * FROM {$quotedTable} LIMIT {$chunkSize} OFFSET {$offset}");
+                    $rows = $rowsStmt ? $rowsStmt->fetchAll(\PDO::FETCH_ASSOC) : [];
+                    if (empty($rows)) {
+                        break;
+                    }
+
+                    $columns = array_map(
+                        static fn (string $col): string => '`' . str_replace('`', '``', $col) . '`',
+                        array_keys($rows[0])
+                    );
+                    $colList = implode(', ', $columns);
+
+                    $valueLines = [];
+                    foreach ($rows as $row) {
+                        $vals = [];
+                        foreach ($row as $val) {
+                            if ($val === null) {
+                                $vals[] = 'NULL';
+                            } elseif (is_int($val) || is_float($val)) {
+                                $vals[] = (string) $val;
+                            } else {
+                                $vals[] = $pdo->quote((string) $val);
+                            }
+                        }
+                        $valueLines[] = '(' . implode(', ', $vals) . ')';
+                    }
+
+                    gzwrite($gz, "INSERT INTO {$quotedTable} ({$colList}) VALUES\n" . implode(",\n", $valueLines) . ";\n");
+
+                    if (count($rows) < $chunkSize) {
+                        break;
+                    }
+                    $offset += $chunkSize;
+                }
+
+                gzwrite($gz, "\n");
             }
+
+            gzwrite($gz, "SET FOREIGN_KEY_CHECKS=1;\n");
+            gzclose($gz);
+            $gz = false;
 
             @chmod($targetFile, 0600);
             $this->info("Created daily backup: {$targetFile}");
@@ -176,8 +211,12 @@ class ZyadaMaintenanceCommand extends Command
                     @unlink($oldFile);
                 }
             }
-        } finally {
-            @unlink($cnfFile);
+        } catch (\Throwable $e) {
+            if (is_resource($gz)) {
+                @gzclose($gz);
+            }
+            @unlink($targetFile);
+            $this->error('MySQL backup failed: ' . $e->getMessage());
         }
     }
 }

@@ -92,6 +92,8 @@ class VendorController extends Controller
 
         $vendor['pending_withdraw'] =(float)$vendor?->wallet?->pending_withdraw ?? 0;
         $vendor['total_withdrawn'] = (float)$vendor?->wallet?->total_withdrawn ?? 0;
+        $vendor['telr_auto_payout_status'] = \App\Services\TelrAccountsApiService::isAutoPayoutEnabledGlobally();
+        $vendor['telr_payout_enabled'] = \App\Services\TelrAccountsApiService::isStoreAutoPayoutActive($vendor->stores[0] ?? null);
 
         if($vendor['balance'] > 0 ){
             $vendor['dynamic_balance'] =  (float) abs($wallet_earning);
@@ -830,6 +832,17 @@ class VendorController extends Controller
 
     public function request_withdraw(Request $request)
     {
+        if (\App\Services\TelrAccountsApiService::isStoreAutoPayoutActive($request['vendor']?->stores?->first())) {
+            return response()->json([
+                'errors' => [
+                    [
+                        'code' => 'auto_payout_enabled',
+                        'message' => translate('messages.manual_withdraw_disabled_telr_auto_payout'),
+                    ],
+                ],
+            ], 403);
+        }
+
         $validator = Validator::make($request->all(), [
             'amount' => 'required|numeric|min:0.01',
             'id'=> 'required'

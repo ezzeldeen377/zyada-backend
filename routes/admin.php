@@ -724,6 +724,11 @@ Route::group(['namespace' => 'Admin', 'as' => 'admin.'], function () {
             Route::get('order/generate-invoice/{id}', 'OrderController@generate_invoice')->name('order.generate-invoice');
             Route::get('customer/view/{user_id}', 'CustomerController@view')->name('customer.view');
             Route::get('item/view/{id}', 'ItemController@view')->name('item.view');
+            Route::group(['prefix' => 'telr-payouts', 'as' => 'telr-payouts.'], function () {
+                Route::get('/', 'TelrPayoutController@index')->name('index');
+                Route::post('{payout}/reverify', 'TelrPayoutController@reverify')->name('reverify');
+                Route::post('sync', 'TelrPayoutController@sync')->name('sync');
+            });
             Route::group(['prefix' => 'report', 'as' => 'report.', 'middleware' => ['module:report']], function () {
                 Route::get('order', 'ReportController@order_index')->name('order');
                 Route::get('day-wise-report', 'ReportController@day_wise_report')->name('day-wise-report');

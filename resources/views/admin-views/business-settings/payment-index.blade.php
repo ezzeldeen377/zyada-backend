@@ -265,12 +265,38 @@
                                 @endif
 
                                 @if($payment['key_name'] == 'telr')
+                                    @php($telrLiveVals = $data_values->where('key_name', 'telr')->first()->live_values ?? [])
+                                    @if(!array_key_exists('service_api_key', $telrLiveVals))
+                                        <div class="form-floating mb-2">
+                                            <label for="{{$payment_key}}-service_api_key" class="form-label">Service Api Key (Accounts &amp; Payout API)</label>
+                                            <input id="{{$payment_key}}-service_api_key" type="text" class="form-control"
+                                                   name="service_api_key"
+                                                   placeholder="Service Api Key (from Telr Integrations > Service API)"
+                                                   value="">
+                                        </div>
+                                    @endif
+                                    @if(!array_key_exists('payout_webhook_secret', $telrLiveVals))
+                                        <div class="form-floating mb-2">
+                                            <label for="{{$payment_key}}-payout_webhook_secret" class="form-label">Payout Webhook Secret</label>
+                                            <input id="{{$payment_key}}-payout_webhook_secret" type="text" class="form-control"
+                                                   name="payout_webhook_secret"
+                                                   placeholder="Optional shared secret for Telr Payout Webhook"
+                                                   value="">
+                                        </div>
+                                    @endif
                                     <div class="form-floating mb-2">
                                         <label for="Telr_Webhook_Url" class="form-label">{{translate('Telr Webhook URL')}}</label>
                                         <input id="Telr_Webhook_Url" type="text"
                                                class="form-control"
                                                readonly
                                                value="{{route('telr.webhook')}}">
+                                    </div>
+                                    <div class="form-floating mb-2">
+                                        <label for="Telr_Payout_Webhook_Url" class="form-label">Telr Payout Webhook URL</label>
+                                        <input id="Telr_Payout_Webhook_Url" type="text"
+                                               class="form-control"
+                                               readonly
+                                               value="{{route('telr.payout-webhook')}}">
                                     </div>
                                 @endif
 

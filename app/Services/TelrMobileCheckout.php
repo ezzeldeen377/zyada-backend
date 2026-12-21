@@ -9,6 +9,7 @@ use App\Models\BusinessSetting;
 use App\Models\Order;
 use App\Models\PaymentRequest;
 use App\Models\PendingOrderCheckout;
+use App\Models\Store;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -78,7 +79,12 @@ class TelrMobileCheckout
                 $billing['phone'] = substr($customer['phone'], 0, 25);
             }
 
-            $response = $service->createMobileOrder($payment, $billing, route('telr.webhook'));
+            $store = $order->store_id ? Store::find($order->store_id) : null;
+            $platformFees = (float) ($order->digital_payment_fee ?? 0) + (float) ($order->additional_charge ?? 0);
+            $orderSubtotal = max(0, $amount - $platformFees);
+            $splits = TelrPaymentService::buildVendorSplits($store, $orderSubtotal, $platformFees, $amount);
+
+            $response = $service->createMobileOrder($payment, $billing, route('telr.webhook'), $splits);
 
             $links = TelrPaymentService::extractMobileLinks($response);
             if (! $links) {
@@ -174,7 +180,12 @@ class TelrMobileCheckout
                 $billing['phone'] = substr($customer['phone'], 0, 25);
             }
 
-            $response = $service->createMobileOrder($payment, $billing, route('telr.webhook'));
+            $store = $pending->store_id ? Store::find($pending->store_id) : null;
+            $platformFees = (float) ($pending->digital_payment_fee ?? 0) + (float) ($orderAttributes['additional_charge'] ?? 0);
+            $orderSubtotal = max(0, $amount - $platformFees);
+            $splits = TelrPaymentService::buildVendorSplits($store, $orderSubtotal, $platformFees, $amount);
+
+            $response = $service->createMobileOrder($payment, $billing, route('telr.webhook'), $splits);
 
             $links = TelrPaymentService::extractMobileLinks($response);
             if (! $links) {

@@ -19,6 +19,7 @@
         </div>
     @php($disbursement_type = \App\Models\BusinessSetting::where('key', 'disbursement_type')->first())
     @php($disbursement_type = $disbursement_type ? $disbursement_type->value : 'manual')
+    @php($telr_auto_payout_status = \App\Models\BusinessSetting::where('key', 'telr_auto_payout_status')->value('value') ?? '0')
     @php($store_disbursement_command = \App\Models\BusinessSetting::where('key', 'store_disbursement_command')->first())
     @php($store_disbursement_command = $store_disbursement_command ? $store_disbursement_command->value : '')
     @php($dm_disbursement_command = \App\Models\BusinessSetting::where('key', 'dm_disbursement_command')->first())
@@ -29,6 +30,27 @@
     <form action="{{ route('admin.business-settings.update-disbursement') }}" method="post" enctype="multipart/form-data">
         @csrf
         <div class="row g-2">
+            <div class="col-lg-12">
+                <div class="card mb-3 border-primary">
+                    <div class="card-body d-flex flex-wrap justify-content-between align-items-center gap-3">
+                        <div>
+                            <h5 class="mb-1">Telr Automated Weekly Vendor Payouts (Reversible Global Switch)</h5>
+                            <p class="text-muted mb-1 fs-12">
+                                When <strong>ON</strong>, stores linked to a Telr Split / Sub-Account receive automated weekly payouts via Telr, verified against Telr Accounts API before wallet deduction, and manual withdraw requests are paused for those stores.
+                                Switching <strong>OFF</strong> immediately restores the legacy manual withdrawal request flow for all stores.
+                            </p>
+                            <small class="text-muted">Payout Webhook URL: <code>{{ route('telr.payout-webhook') }}</code></small>
+                        </div>
+                        <div class="d-flex align-items-center gap-3">
+                            <a href="{{ route('admin.transactions.telr-payouts.index') }}" class="btn btn-sm btn-outline-primary">View Telr Payout Logs</a>
+                            <label class="toggle-switch toggle-switch-sm mb-0">
+                                <input type="checkbox" class="toggle-switch-input" name="telr_auto_payout_status" value="1" {{ (string)$telr_auto_payout_status === '1' ? 'checked' : '' }}>
+                                <span class="toggle-switch-label"><span class="toggle-switch-indicator"></span></span>
+                            </label>
+                        </div>
+                    </div>
+                </div>
+            </div>
             <div class="col-lg-12">
                 <div class="card">
                     <div class="card-body">

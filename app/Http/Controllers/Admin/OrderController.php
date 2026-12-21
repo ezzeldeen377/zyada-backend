@@ -548,12 +548,18 @@ class OrderController extends Controller
 
             if (config('module.' . $order->module->module_type)['stock']) {
                 foreach ($order->details as $detail) {
-                    $variant = json_decode($detail['variation'], true);
+                    if (!empty($detail->box_id)) {
+                        \App\Models\Box::where('id', $detail->box_id)->increment('available_count', $detail->quantity);
+                        continue;
+                    }
+                    $variant = json_decode($detail['variation'], true) ?: [];
                     $item = $detail->item;
                     if ($detail->campaign) {
                         $item = $detail->campaign;
                     }
-                    ProductLogic::update_stock($item, -$detail->quantity, count($variant) ? $variant[0]['type'] : null)->save();
+                    if ($item) {
+                        ProductLogic::update_stock($item, -$detail->quantity, count($variant) ? $variant[0]['type'] : null)->save();
+                    }
                 }
             }
             if ($order->delivery_man) {

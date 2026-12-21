@@ -241,6 +241,27 @@ class VendorController extends Controller
         $extension = $request->has('tin_certificate_image') ? $request->file('tin_certificate_image')->getClientOriginalExtension() : 'png';
         $store->tin_certificate_image = $request->has('tin_certificate_image') ? Helpers::update('store/', $store->tin_certificate_image, $extension, $request->file('tin_certificate_image')) : $store->tin_certificate_image;
         StoreRegistrationDocuments::save($store, $request, true);
+
+        // Admin-only Telr Split & Weekly Auto-Payout linking (never editable by vendors)
+        if ($request->hasAny(['telr_split_id', 'telr_account_id', 'telr_payout_section_present'])) {
+            $newSplitId = trim((string) $request->input('telr_split_id', '')) ?: null;
+            $newAccountId = trim((string) $request->input('telr_account_id', '')) ?: null;
+            $newEnabled = $request->boolean('telr_payout_enabled');
+
+            $telrChanged = $store->telr_split_id !== $newSplitId
+                || $store->telr_account_id !== $newAccountId
+                || (bool) $store->telr_payout_enabled !== $newEnabled;
+
+            $store->telr_split_id = $newSplitId;
+            $store->telr_account_id = $newAccountId;
+            $store->telr_payout_enabled = $newEnabled;
+
+            if ($telrChanged) {
+                $store->telr_linked_by_admin_id = auth('admin')->id();
+                $store->telr_linked_at = now();
+            }
+        }
+
         $store->save();
 
         if (!$store->store_contract_pdf || $request->filled('trade_license_number')) {

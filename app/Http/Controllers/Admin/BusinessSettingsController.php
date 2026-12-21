@@ -391,6 +391,10 @@ class BusinessSettingsController extends Controller
             'value' => $request['disbursement_type'],
         ]);
 
+        Helpers::businessUpdateOrInsert(['key' => 'telr_auto_payout_status'], [
+            'value' => $request->boolean('telr_auto_payout_status') ? 1 : 0,
+        ]);
+
         Helpers::businessUpdateOrInsert(['key' => 'store_disbursement_time_period'], [
             'value' => $request['store_disbursement_time_period'],
         ]);
@@ -1324,6 +1328,8 @@ class BusinessSettingsController extends Controller
                 'webhook_secret' => 'required_if:status,1|string|max:255',
                 'panels' => 'nullable|string|max:255',
                 'mobile_api_key' => 'nullable|string|max:255',
+                'service_api_key' => 'nullable|string|max:255',
+                'payout_webhook_secret' => 'nullable|string|max:255',
             ];
         }
 

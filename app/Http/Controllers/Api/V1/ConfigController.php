@@ -156,6 +156,7 @@ class ConfigController extends Controller
             'store_contract_template_ar',
             'digital_payment_fee_status',
             'digital_payment_fee_percentage',
+            'telr_auto_payout_status',
         ];
 
         $vehicle_distance_min = 0;
@@ -372,6 +373,7 @@ class ConfigController extends Controller
             'additional_charge' => $additional_charge,
             'digital_payment_fee_status' => (int)(isset($settings['digital_payment_fee_status']) ? $settings['digital_payment_fee_status'] : 0),
             'digital_payment_fee_percentage' => (float)(isset($settings['digital_payment_fee_percentage']) ? $settings['digital_payment_fee_percentage'] : 0),
+            'telr_auto_payout_status' => (int)(isset($settings['telr_auto_payout_status']) ? $settings['telr_auto_payout_status'] : 0),
             'partial_payment_status' => (int)(isset($settings['partial_payment_status']) ? $settings['partial_payment_status'] : 0),
             'partial_payment_method' => (isset($settings['partial_payment_method']) ? $settings['partial_payment_method'] : ''),
             'dm_picture_upload_status' => (int)(isset($settings['dm_picture_upload_status']) ? $settings['dm_picture_upload_status'] : 0),

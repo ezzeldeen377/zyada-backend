@@ -94,6 +94,10 @@ return Application::configure(basePath: dirname(__DIR__))
         $schedule->command('zyada:maintenance')
             ->dailyAt('03:30')
             ->withoutOverlapping();
+
+        $schedule->command('zyada:sync-telr-payouts')
+            ->dailyAt('04:00')
+            ->withoutOverlapping();
     })
 
     ->withMiddleware(function (Middleware $middleware) {

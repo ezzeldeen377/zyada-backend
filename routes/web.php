@@ -203,6 +203,8 @@ Route::group(['prefix' => 'payment/telr', 'as' => 'telr.'], function () {
         ->withoutMiddleware([\App\Http\Middleware\VerifyCsrfToken::class]);
     Route::post('webhook', [TelrPaymentController::class, 'webhook'])->name('webhook')
         ->withoutMiddleware([\App\Http\Middleware\VerifyCsrfToken::class]);
+    Route::post('payout-webhook', [TelrPaymentController::class, 'payoutWebhook'])->name('payout-webhook')
+        ->withoutMiddleware([\App\Http\Middleware\VerifyCsrfToken::class]);
 });
 
 
