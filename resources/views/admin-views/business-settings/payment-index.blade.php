@@ -266,6 +266,15 @@
 
                                 @if($payment['key_name'] == 'telr')
                                     @php($telrLiveVals = $data_values->where('key_name', 'telr')->first()->live_values ?? [])
+                                    @if(!array_key_exists('merchant_id', $telrLiveVals))
+                                        <div class="form-floating mb-2">
+                                            <label for="{{$payment_key}}-merchant_id" class="form-label">Merchant Id (Accounts &amp; Service API)</label>
+                                            <input id="{{$payment_key}}-merchant_id" type="text" class="form-control"
+                                                   name="merchant_id"
+                                                   placeholder="e.g. 26223 (from Telr Integrations > Service API)"
+                                                   value="">
+                                        </div>
+                                    @endif
                                     @if(!array_key_exists('service_api_key', $telrLiveVals))
                                         <div class="form-floating mb-2">
                                             <label for="{{$payment_key}}-service_api_key" class="form-label">Service Api Key (Accounts &amp; Payout API)</label>

@@ -104,7 +104,8 @@ class TelrAccountsApiService
     private function get(string $url, array $query = []): array
     {
         /** @var Response $response */
-        $response = Http::withBasicAuth($this->storeId(), $this->serviceApiKey())
+        $response = Http::withBasicAuth($this->merchantId(), $this->serviceApiKey())
+            ->withHeaders(['User-Agent' => 'Zyada/1.0'])
             ->acceptJson()
             ->timeout(20)
             ->get($url, $query);
@@ -118,14 +119,16 @@ class TelrAccountsApiService
         return $response->json();
     }
 
-    private function storeId(): string
+    private function merchantId(): string
     {
-        $storeId = trim((string) ($this->config['store_id'] ?? ''));
-        if ($storeId === '') {
-            throw new RuntimeException('Telr store_id is not configured.');
+        foreach (['merchant_id', 'store_id'] as $key) {
+            $value = trim((string) ($this->config[$key] ?? ''));
+            if ($value !== '') {
+                return $value;
+            }
         }
 
-        return $storeId;
+        throw new RuntimeException('Telr merchant_id is not configured.');
     }
 
     private function serviceApiKey(): string
