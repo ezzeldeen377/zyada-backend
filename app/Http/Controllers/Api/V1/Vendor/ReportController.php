@@ -92,6 +92,62 @@ class ReportController extends Controller
         return response()->json($data, 200);
     }
 
+    public function commission_report(Request $request)
+    {
+        $limit = (int) ($request->query('limit', 25));
+        $offset = (int) ($request->query('offset', 1));
+        $from = $request->query('from');
+        $to = $request->query('to');
+        $search = trim((string) $request->query('search', ''));
+
+        $query = \App\Models\OrderTransaction::withoutGlobalScopes()
+            ->where('vendor_id', $request['vendor']->id)
+            ->notRefunded()
+            ->when($from && $to, fn ($q) => $q->whereBetween('created_at', [$from . ' 00:00:00', $to . ' 23:59:59']))
+            ->when($search !== '', fn ($q) => $q->where('order_id', 'like', "%{$search}%"))
+            ->latest('created_at');
+
+        $formatRow = static function ($tx): array {
+            $gatewayFee = (float) ($tx->digital_payment_fee ?? 0);
+            $additionalCharge = (float) ($tx->additional_charge ?? 0);
+            $deliveryFeeCommission = (float) ($tx->delivery_fee_comission ?? 0);
+            $adminExpense = (float) ($tx->admin_expense ?? 0);
+
+            $orderAmt = max(0, round((float) $tx->order_amount - $gatewayFee, 2));
+            $platformCommission = ! empty($tx->is_subscribed)
+                ? 0.0
+                : max(0, round((float) $tx->admin_commission - $gatewayFee - $additionalCharge - $deliveryFeeCommission + $adminExpense, 2));
+
+            return [
+                'order_id' => (int) $tx->order_id,
+                'created_at' => $tx->created_at?->toIso8601String(),
+                'order_amount' => $orderAmt,
+                'store_expense' => round((float) ($tx->store_expense ?? 0), 2),
+                'tax' => round((float) ($tx->tax ?? 0), 2),
+                'commission_percentage' => round((float) ($tx->commission_percentage ?? 0), 2),
+                'platform_commission' => $platformCommission,
+                'vendor_net_earning' => round((float) ($tx->store_amount ?? 0), 2),
+            ];
+        };
+
+        $all = (clone $query)->get()->map($formatRow);
+        $paginator = $query->paginate($limit, ['*'], 'page', $offset);
+        $items = collect($paginator->items())->map($formatRow)->values();
+
+        return response()->json([
+            'total_size' => $paginator->total(),
+            'limit' => $limit,
+            'offset' => $offset,
+            'summary' => [
+                'total_orders' => $all->count(),
+                'total_order_amount' => round((float) $all->sum('order_amount'), 2),
+                'total_platform_commission' => round((float) $all->sum('platform_commission'), 2),
+                'total_net_earning' => round((float) $all->sum('vendor_net_earning'), 2),
+            ],
+            'transactions' => $items,
+        ], 200);
+    }
+
 
 
     public function vendorTax(Request $request)

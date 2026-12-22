@@ -240,6 +240,17 @@
                             @endforeach
 
                         </tbody>
+                        @if (count($orders) !== 0)
+                            <tfoot class="thead-light font-weight-bold">
+                                <tr>
+                                    <td colspan="3" class="text-right">{{ translate('messages.total') }}</td>
+                                    <td>{{ \App\CentralLogics\Helpers::format_currency($totalOrderAmount ?? 0) }}</td>
+                                    <td></td>
+                                    <td>{{ \App\CentralLogics\Helpers::format_currency($totalTax ?? 0) }}</td>
+                                    <td></td>
+                                </tr>
+                            </tfoot>
+                        @endif
                     </table>
                 </div>
                 @if (count($orders) !== 0)

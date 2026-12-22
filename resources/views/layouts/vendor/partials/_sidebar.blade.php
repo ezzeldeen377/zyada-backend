@@ -683,11 +683,19 @@
 
                     @if (\App\CentralLogics\Helpers::employee_module_permission_check('expense_report'))
                         <li
-                            class="navbar-vertical-aside-has-menu {{ Request::is('vendor/report/expense-report') ? 'active' : '' }}">
+                            class="navbar-vertical-aside-has-menu {{ Request::is('vendor/report/expense-report') || Request::is('vendor-panel/report/expense-report') ? 'active' : '' }}">
                             <a class="nav-link " href="{{ route('vendor.report.expense-report') }}"
                                 title="{{ translate('messages.expense_report') }}">
                                 <span class="tio-money nav-icon"></span>
                                 <span class="text-truncate">{{ translate('messages.expense_report') }}</span>
+                            </a>
+                        </li>
+                        <li
+                            class="navbar-vertical-aside-has-menu {{ Request::is('vendor-panel/report/commission-report') ? 'active' : '' }}">
+                            <a class="nav-link " href="{{ route('vendor.report.commission-report') }}"
+                                title="Commission &amp; Earnings Report">
+                                <span class="tio-chart-bar-1 nav-icon"></span>
+                                <span class="text-truncate">Commission Report</span>
                             </a>
                         </li>
                     @endif

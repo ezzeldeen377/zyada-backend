@@ -33,15 +33,12 @@ class ReportController extends Controller
             $to = $request->to ?? null;
         }
         $key = explode(' ', $request['search']);
-        $expense = Expense::with('order')->where('created_by','vendor')->where('store_id',Helpers::get_store_id())->where('amount', '>' ,0)
+        $expenseQuery = Expense::with('order')->where('created_by','vendor')->where('store_id',Helpers::get_store_id())->where('amount', '>' ,0)
         ->when(isset($from) && isset($to) && $from != null && $to != null && $filter == 'custom', function ($query) use ($from, $to) {
             return $query->whereBetween('created_at', [$from . " 00:00:00", $to . " 23:59:59"]);
         })
         ->when(isset($filter) && $filter == 'this_year', function ($query) {
             return $query->whereYear('created_at', now()->format('Y'));
-        })
-        ->when(isset($filter) && $filter == 'this_month', function ($query) {
-            return $query->whereMonth('created_at', now()->format('m'))->whereYear('created_at', now()->format('Y'));
         })
         ->when(isset($filter) && $filter == 'this_month', function ($query) {
             return $query->whereMonth('created_at', now()->format('m'))->whereYear('created_at', now()->format('Y'));
@@ -58,11 +55,13 @@ class ReportController extends Controller
                     $q->orWhere('type', 'like', "%{$value}%")->orWhere('order_id', 'like', "%{$value}%");
                 }
             });
-        })
-        ->orderBy('created_at', 'desc')
+        });
+
+        $total_expense = (float) (clone $expenseQuery)->sum('amount');
+        $expense = $expenseQuery->orderBy('created_at', 'desc')
         ->paginate(config('default_pagination'))->withQueryString();
         $module_type = Helpers::get_store_data()->module->module_type;
-        return view('vendor-views.report.expense-report', compact('expense','from','to','filter','module_type'));
+        return view('vendor-views.report.expense-report', compact('expense','total_expense','from','to','filter','module_type'));
     }
 
 
@@ -232,6 +231,117 @@ class ReportController extends Controller
         }
         return Excel::download(new DisbursementVendorReportExport($data), 'DisbursementReport.xlsx');
 
+    }
+
+    public function commission_report(Request $request)
+    {
+        $from = null;
+        $to = null;
+        $filter = $request->query('filter', 'all_time');
+        if ($filter === 'custom') {
+            $from = $request->from ?? null;
+            $to = $request->to ?? null;
+        }
+
+        $query = $this->commissionReportQuery($request, $filter, $from, $to);
+
+        $allRows = (clone $query)->get()->map(fn ($tx) => $this->decorateCommissionTransaction($tx));
+        $summary = [
+            'total_orders' => $allRows->count(),
+            'total_order_amount' => round((float) $allRows->sum('display_order_amount'), 2),
+            'total_store_expense' => round((float) $allRows->sum('store_expense'), 2),
+            'total_tax' => round((float) $allRows->sum('tax'), 2),
+            'total_platform_commission' => round((float) $allRows->sum('platform_commission_amount'), 2),
+            'total_net_earning' => round((float) $allRows->sum('store_amount'), 2),
+        ];
+
+        $transactions = $query->paginate(config('default_pagination'))->withQueryString();
+        $transactions->getCollection()->transform(fn ($tx) => $this->decorateCommissionTransaction($tx));
+
+        return view('vendor-views.report.commission-report', compact('transactions', 'summary', 'filter', 'from', 'to'));
+    }
+
+    public function commission_export(Request $request)
+    {
+        $from = null;
+        $to = null;
+        $filter = $request->query('filter', 'all_time');
+        if ($filter === 'custom') {
+            $from = $request->from ?? null;
+            $to = $request->to ?? null;
+        }
+
+        $rows = $this->commissionReportQuery($request, $filter, $from, $to)
+            ->get()
+            ->map(fn ($tx) => $this->decorateCommissionTransaction($tx));
+
+        return response()->streamDownload(function () use ($rows) {
+            $out = fopen('php://output', 'w');
+            fputcsv($out, [
+                'Order ID',
+                'Date & Time',
+                'Order Amount',
+                'Store Expense',
+                'VAT / Tax',
+                'Commission (%)',
+                'Platform Commission',
+                'Vendor Net Earning',
+            ]);
+            foreach ($rows as $tx) {
+                fputcsv($out, [
+                    $tx->order_id,
+                    $tx->created_at ? $tx->created_at->format('Y-m-d H:i:s') : '',
+                    number_format((float) $tx->display_order_amount, 2, '.', ''),
+                    number_format((float) ($tx->store_expense ?? 0), 2, '.', ''),
+                    number_format((float) ($tx->tax ?? 0), 2, '.', ''),
+                    number_format((float) ($tx->commission_percentage ?? 0), 2, '.', ''),
+                    number_format((float) $tx->platform_commission_amount, 2, '.', ''),
+                    number_format((float) ($tx->store_amount ?? 0), 2, '.', ''),
+                ]);
+            }
+            fputcsv($out, [
+                'TOTAL',
+                $rows->count() . ' orders',
+                number_format((float) $rows->sum('display_order_amount'), 2, '.', ''),
+                number_format((float) $rows->sum('store_expense'), 2, '.', ''),
+                number_format((float) $rows->sum('tax'), 2, '.', ''),
+                '',
+                number_format((float) $rows->sum('platform_commission_amount'), 2, '.', ''),
+                number_format((float) $rows->sum('store_amount'), 2, '.', ''),
+            ]);
+            fclose($out);
+        }, 'CommissionReport.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
+    private function commissionReportQuery(Request $request, string $filter, ?string $from, ?string $to)
+    {
+        $search = trim((string) $request->input('search', ''));
+
+        return \App\Models\OrderTransaction::withoutGlobalScopes()
+            ->where('vendor_id', Helpers::get_vendor_id())
+            ->notRefunded()
+            ->when($filter === 'custom' && $from && $to, fn ($q) => $q->whereBetween('created_at', [$from . ' 00:00:00', $to . ' 23:59:59']))
+            ->when($filter === 'this_year', fn ($q) => $q->whereYear('created_at', now()->format('Y')))
+            ->when($filter === 'previous_year', fn ($q) => $q->whereYear('created_at', now()->subYear()->format('Y')))
+            ->when($filter === 'this_month', fn ($q) => $q->whereMonth('created_at', now()->format('m'))->whereYear('created_at', now()->format('Y')))
+            ->when($filter === 'this_week', fn ($q) => $q->whereBetween('created_at', [now()->startOfWeek(), now()->endOfWeek()]))
+            ->when($search !== '', fn ($q) => $q->where('order_id', 'like', "%{$search}%"))
+            ->latest('created_at');
+    }
+
+    private function decorateCommissionTransaction($tx)
+    {
+        $gatewayFee = (float) ($tx->digital_payment_fee ?? 0);
+        $additionalCharge = (float) ($tx->additional_charge ?? 0);
+        $deliveryFeeCommission = (float) ($tx->delivery_fee_comission ?? 0);
+        $adminExpense = (float) ($tx->admin_expense ?? 0);
+
+        $tx->display_order_amount = max(0, round((float) $tx->order_amount - $gatewayFee, 2));
+        $tx->platform_commission_amount = ! empty($tx->is_subscribed)
+            ? 0.0
+            : max(0, round((float) $tx->admin_commission - $gatewayFee - $additionalCharge - $deliveryFeeCommission + $adminExpense, 2));
+
+        return $tx;
     }
 
 }

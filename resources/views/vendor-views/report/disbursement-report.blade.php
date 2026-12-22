@@ -196,6 +196,15 @@
                         </tr>
                     @endforeach
                     </tbody>
+                    @if (count($disbursements) !== 0)
+                        <tfoot class="thead-light font-weight-bold">
+                            <tr>
+                                <td colspan="3" class="text-right">{{ translate('messages.total') }}</td>
+                                <td>{{ \App\CentralLogics\Helpers::format_currency(($pending ?? 0) + ($completed ?? 0) + ($canceled ?? 0)) }}</td>
+                                <td colspan="2"></td>
+                            </tr>
+                        </tfoot>
+                    @endif
                 </table>
                 @if (count($disbursements) === 0)
 

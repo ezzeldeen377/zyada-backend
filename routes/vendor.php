@@ -302,6 +302,8 @@ Route::group(['namespace' => 'Vendor', 'as' => 'vendor.'], function () {
                 Route::group(['middleware' => ['module:expense_report' ,'subscription:expense_report']], function () {
                     Route::get('expense-report', 'ReportController@expense_report')->name('expense-report');
                     Route::get('expense-export', 'ReportController@expense_export')->name('expense-export');
+                    Route::get('commission-report', 'ReportController@commission_report')->name('commission-report');
+                    Route::get('commission-export', 'ReportController@commission_export')->name('commission-export');
                 });
                 Route::group(['middleware' => ['module:disbursement_report' ,'subscription:disbursement_report']], function () {
                     Route::get('disbursement-report', 'ReportController@disbursement_report')->name('disbursement-report');

@@ -224,6 +224,18 @@
                             </tr>
                             @endforeach
                         </tbody>
+                        @if (count($expense) !== 0)
+                            <tfoot class="thead-light font-weight-bold">
+                                <tr>
+                                    <td colspan="5" class="text-right">{{ translate('messages.total') }}</td>
+                                    <td class="text-right pr-xl-5">
+                                        <div class="pr-xl-5">
+                                            {{ \App\CentralLogics\Helpers::format_currency($total_expense ?? $expense->sum('amount')) }}
+                                        </div>
+                                    </td>
+                                </tr>
+                            </tfoot>
+                        @endif
                     </table>
                 </div>
                 <!-- End Table -->
