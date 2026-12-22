@@ -376,21 +376,13 @@ class VendorController extends Controller
         ->Notpos()
         ->first();
 
-        if($request['order_status']=='canceled')
+        if($request['status']=='canceled')
         {
             if(!config('canceled_by_store'))
             {
                 return response()->json([
                     'errors' => [
                         ['code' => 'status', 'message' => translate('messages.you_can_not_cancel_a_order')]
-                    ]
-                ], 403);
-            }
-            else if($order->confirmed)
-            {
-                return response()->json([
-                    'errors' => [
-                        ['code' => 'status', 'message' => translate('messages.you_can_not_cancel_after_confirm')]
                     ]
                 ], 403);
             }
@@ -489,7 +481,7 @@ class VendorController extends Controller
             }
             $order->cancellation_reason=$request->reason;
             $order->canceled_by='store';
-        } else if ($order->order_type != 'parcel' && in_array($request->status, ['picked_up']) ) {
+        } else if ($order->order_type != 'parcel' && in_array($request->status, ['handover', 'picked_up']) ) {
             Helpers::sendOrderDeliveryVerificationOtp($order);
         }
 

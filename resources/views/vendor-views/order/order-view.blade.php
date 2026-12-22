@@ -192,6 +192,10 @@
                                         <span class="badge badge-soft-warning ml-2 ml-sm-3 text-capitalize">
                                             {{ translate('messages.processing') }}
                                         </span>
+                                    @elseif($order['order_status'] == 'handover')
+                                        <span class="badge badge-soft-warning ml-2 ml-sm-3 text-capitalize">
+                                            {{ translate('messages.ready_for_handover') }}
+                                        </span>
                                     @elseif($order['order_status'] == 'picked_up')
                                         <span class="badge badge-soft-warning ml-2 ml-sm-3 text-capitalize">
                                             {{ translate('messages.out_for_delivery') }}
@@ -738,21 +742,7 @@
                                         </div>
                                     @endif
                                 </div>
-                                    @if ($order->store && $order->store->module->module_type == 'food')
-                                        <a class="btn btn--primary w-100 order-status-change-alert {{ $order['order_status'] == 'confirmed' || $order['order_status'] == 'accepted' ? '' : 'd-none' }}"
-
-                                           data-url="{{ route('vendor.order.status', ['id' => $order['id'], 'order_status' => 'processing']) }}"
-                                           data-message="{{ translate('Change status to cooking ?') }}"
-                                           data-verification="false"
-                                           data-processing-time="{{ $max_processing_time }}"
-                                           href="javascript:">{{ translate('messages.proceed_for_processing') }}</a>
-                                    @else
-                                    <a class="btn btn--primary w-100 route-alert  {{ $order['order_status'] == 'confirmed' || $order['order_status'] == 'accepted' ? '' : 'd-none' }}"
-                                       data-url="{{ route('vendor.order.status', ['id' => $order['id'], 'order_status' => 'processing']) }}"
-                                       data-message="{{ translate('messages.proceed_for_processing') }}"
-                                    href="javascript:">{{ translate('messages.proceed_for_processing') }}</a>
-                                    @endif
-                                <a class="btn btn--primary w-100 route-alert {{ $order['order_status'] == 'processing' ? '' : 'd-none' }}"
+                                <a class="btn btn--primary w-100 route-alert {{ in_array($order['order_status'], ['confirmed', 'accepted', 'processing']) ? '' : 'd-none' }}"
                                    data-url="{{ route('vendor.order.status', ['id' => $order['id'], 'order_status' => 'handover']) }}"
                                    data-message="{{ translate('messages.make_ready_for_handover') }}"
                                     href="javascript:">{{ translate('messages.make_ready_for_handover') }}</a>
@@ -764,6 +754,10 @@
                                        data-verification="{{ $order_delivery_verification ? 'true' : 'false' }}"
                                         href="javascript:">{{ translate('messages.make_delivered') }}</a>
                                  @endif
+                                @if (config('canceled_by_store') && in_array($order['order_status'], ['confirmed', 'accepted', 'processing', 'handover']))
+                                    <a class="btn btn--danger w-100 mt-2 cancelled-status"
+                                       href="javascript:">{{ translate('Cancel Order') }}</a>
+                                @endif
 
                             </div>
                         </div>

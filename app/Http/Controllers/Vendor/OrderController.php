@@ -248,12 +248,6 @@ class OrderController extends Controller
             return back();
         }
 
-        if($request['order_status']=='canceled' && $order->confirmed)
-        {
-            Toastr::warning(translate('messages.you_can_not_cancel_after_confirm'));
-            return back();
-        }
-
 
 
         if($request['order_status']=='delivered' && $order->order_type != 'take_away' && !Helpers::get_store_data()->sub_self_delivery)
@@ -360,7 +354,7 @@ class OrderController extends Controller
         if($request->order_status == 'processing') {
             $order->processing_time = ($request?->processing_time) ? $request->processing_time : explode('-', $order['store']['delivery_time'])[0];
         }
-        else if ($order->order_type != 'parcel' && in_array($request->order_status, ['picked_up']) ) {
+        else if ($order->order_type != 'parcel' && in_array($request->order_status, ['handover', 'picked_up']) ) {
             Helpers::sendOrderDeliveryVerificationOtp($order);
         }
 
