@@ -500,9 +500,15 @@
                 </div>
                 @include('admin-views.vendor.partials._registration_documents_form', ['store' => $store])
                 <div class="col-lg-12">
+                    @php($telrSplitActive = \App\Services\TelrAccountsApiService::shouldAttachCheckoutSplits($store))
                     <div class="card">
-                        <div class="card-header d-flex justify-content-between align-items-center">
-                            <h5 class="card-title mb-0">Telr Split &amp; Automated Weekly Payout (Admin Only)</h5>
+                        <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+                            <div class="d-flex align-items-center gap-2">
+                                <h5 class="card-title mb-0">Telr Split Payment &amp; Automated Payout (Admin Only)</h5>
+                                <span class="badge badge-soft-{{ $telrSplitActive ? 'success' : 'secondary' }}">
+                                    {{ $telrSplitActive ? 'Instant Checkout Split Active' : 'Split Inactive' }}
+                                </span>
+                            </div>
                             @if($store->telr_linked_at)
                                 <small class="text-muted">Last updated by Admin #{{ $store->telr_linked_by_admin_id ?? '-' }} on {{ $store->telr_linked_at->format('Y-m-d H:i') }}</small>
                             @endif
@@ -514,20 +520,21 @@
                                     <label class="input-label" for="telr_split_id">Telr Split ID</label>
                                     <input type="text" id="telr_split_id" name="telr_split_id" class="form-control"
                                            value="{{ old('telr_split_id', $store->telr_split_id) }}"
-                                           placeholder="e.g. 1001 (from Telr Split Payment)">
+                                           placeholder="Live ID or Test: 1-100 / 1000-100000">
+                                    <small class="text-muted">Test mode: 1–100 (flat) or multiples of 1000 up to 100000 (e.g. 80000 = 80%).</small>
                                 </div>
                                 <div class="col-md-4">
                                     <label class="input-label" for="telr_account_id">Telr Sub-Account ID</label>
                                     <input type="text" id="telr_account_id" name="telr_account_id" class="form-control"
                                            value="{{ old('telr_account_id', $store->telr_account_id) }}"
-                                           placeholder="e.g. Sub-merchant Account ID for Payout API">
+                                           placeholder="Sub-merchant Account ID for Payout & Debit API">
                                 </div>
                                 <div class="col-md-4 d-flex align-items-end">
                                     <label class="toggle-switch toggle-switch-sm d-flex align-items-center gap-2 mb-2">
                                         <input type="checkbox" class="toggle-switch-input" name="telr_payout_enabled" value="1"
                                                {{ old('telr_payout_enabled', $store->telr_payout_enabled) ? 'checked' : '' }}>
                                         <span class="toggle-switch-label"><span class="toggle-switch-indicator"></span></span>
-                                        <span class="ml-2">Enable Telr Auto-Payout for this Store</span>
+                                        <span class="ml-2">Enable Telr Split &amp; Auto-Payout for this Store</span>
                                     </label>
                                 </div>
                             </div>

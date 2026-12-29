@@ -49,7 +49,8 @@ class TelrPaymentController extends Controller
 
         try {
             $payer = json_decode($payment->payer_information ?: '{}');
-            $splits = $this->resolvePaymentSplits($payment);
+            $splitData = $this->resolvePaymentSplitData($payment);
+            $splits = $splitData['splits'] ?? [];
             $response = $this->telr->create($payment, $urls, $payer, $splits);
             $reference = data_get($response, 'order.ref');
             $url = data_get($response, 'order.url');
@@ -57,7 +58,14 @@ class TelrPaymentController extends Controller
                 throw new \RuntimeException('Telr did not return a payment reference or URL.');
             }
 
-            $payment->update(['transaction_id' => $reference]);
+            $updateData = ['transaction_id' => $reference];
+            if ($splitData !== null) {
+                $updateData['telr_split_id'] = (string) $splitData['split_id'];
+                $updateData['telr_split_platform_amount'] = $splitData['platform_amount'];
+                $updateData['telr_split_vendor_amount'] = $splitData['vendor_amount'];
+                $updateData['telr_split_payload'] = $splitData['splits'];
+            }
+            $payment->update($updateData);
 
             return redirect()->away($url);
         } catch (\Throwable $exception) {
@@ -141,7 +149,7 @@ class TelrPaymentController extends Controller
         }
     }
 
-    private function resolvePaymentSplits(PaymentRequest $payment): array
+    private function resolvePaymentSplitData(PaymentRequest $payment): ?array
     {
         $amount = (float) $payment->payment_amount;
         if ($payment->attribute === 'pending_order') {
@@ -149,19 +157,29 @@ class TelrPaymentController extends Controller
             $store = $pending?->store_id ? Store::find($pending->store_id) : null;
             $orderAttrs = $pending?->payload['order_attributes'] ?? [];
             $platformFees = (float) ($pending?->digital_payment_fee ?? 0) + (float) ($orderAttrs['additional_charge'] ?? 0);
+            $nonCommissionable = $platformFees
+                + (float) ($orderAttrs['total_tax_amount'] ?? 0)
+                + (float) ($orderAttrs['delivery_charge'] ?? 0)
+                + (float) ($orderAttrs['extra_packaging_amount'] ?? 0)
+                + (float) ($orderAttrs['dm_tips'] ?? 0);
 
-            return TelrPaymentService::buildVendorSplits($store, max(0, $amount - $platformFees), $platformFees, $amount);
+            return TelrPaymentService::calculateVendorSplit($store, max(0, $amount - $nonCommissionable), $platformFees, $amount);
         }
 
         if ($payment->attribute === 'order') {
             $order = Order::find($payment->attribute_id);
             $store = $order?->store_id ? Store::find($order->store_id) : null;
             $platformFees = (float) ($order?->digital_payment_fee ?? 0) + (float) ($order?->additional_charge ?? 0);
+            $nonCommissionable = $platformFees
+                + (float) ($order?->total_tax_amount ?? 0)
+                + (float) ($order?->delivery_charge ?? 0)
+                + (float) ($order?->extra_packaging_amount ?? 0)
+                + (float) ($order?->dm_tips ?? 0);
 
-            return TelrPaymentService::buildVendorSplits($store, max(0, $amount - $platformFees), $platformFees, $amount);
+            return TelrPaymentService::calculateVendorSplit($store, max(0, $amount - $nonCommissionable), $platformFees, $amount);
         }
 
-        return [];
+        return null;
     }
 
     private function handleReturn(Request $request, string $result): RedirectResponse

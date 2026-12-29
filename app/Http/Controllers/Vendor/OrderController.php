@@ -336,6 +336,10 @@ class OrderController extends Controller
 
                 $order?->store ?   Helpers::increment_order_count($order?->store) : '';
 
+                if (in_array($order->payment_status, ['paid', 'partially_paid'], true) && $order->payment_method !== 'cash_on_delivery') {
+                    OrderLogic::refund_before_delivered($order);
+                }
+
             }
 
         }

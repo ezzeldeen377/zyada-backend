@@ -68,6 +68,17 @@ class TelrAccountsApiService
             && (int) $store->telr_split_id > 0;
     }
 
+    public static function shouldUseMobileSdkForSplits(): bool
+    {
+        try {
+            $val = BusinessSetting::where('key', 'telr_mobile_sdk_supports_splits')->value('value');
+
+            return (string) $val === '1';
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
     public function payoutWebhookSecret(): string
     {
         return trim((string) ($this->config['payout_webhook_secret'] ?? $this->config['webhook_secret'] ?? ''));
@@ -99,6 +110,58 @@ class TelrAccountsApiService
         $url = self::BASE_URL . '/' . rawurlencode($accountId) . '/payouts/' . rawurlencode($payoutId) . '/transactions';
 
         return $this->get($url);
+    }
+
+    /**
+     * POST https://secure.telr.com/api/v1/accounts/{accountId}/debit
+     * Debits an amount from a sub-merchant account back to the main merchant account.
+     *
+     * @see https://docs.telr.com/reference/post_api-v1-accounts-accountid-debit
+     */
+    public function debitAccount(string $accountId, float $amount, ?string $notes = null): array
+    {
+        $normalizedAmount = round($amount, 2);
+        if ($normalizedAmount <= 0) {
+            throw new RuntimeException('Debit amount must be greater than zero.');
+        }
+
+        $url = self::BASE_URL . '/' . rawurlencode($accountId) . '/debit';
+        $payload = [
+            'amount' => $normalizedAmount,
+        ];
+
+        if ($notes !== null && trim($notes) !== '') {
+            $payload['notes'] = mb_substr(trim($notes), 0, 255);
+        }
+
+        return $this->post($url, $payload);
+    }
+
+    private function post(string $url, array $payload): array
+    {
+        /** @var Response $response */
+        $response = Http::withBasicAuth($this->merchantId(), $this->serviceApiKey())
+            ->withHeaders(['User-Agent' => 'Zyada/1.0'])
+            ->acceptJson()
+            ->asJson()
+            ->timeout(20)
+            ->post($url, $payload);
+
+        $json = $response->json();
+        if (! $response->successful() || ! is_array($json)) {
+            $errCode = is_array($json) ? data_get($json, 'error.code') : null;
+            $errMsg = is_array($json) ? data_get($json, 'error.message') : null;
+            $detail = $errMsg
+                ? trim(($errCode ? "[{$errCode}] " : '') . $errMsg)
+                : substr($response->body(), 0, 300);
+
+            throw new RuntimeException(
+                'Telr Debit API request failed (' . $response->status() . '): ' . $detail,
+                (int) $response->status()
+            );
+        }
+
+        return $json;
     }
 
     private function get(string $url, array $query = []): array

@@ -479,8 +479,13 @@ class VendorController extends Controller
                 $dm->current_orders = $dm->current_orders>1?$dm->current_orders-1:0;
                 $dm->save();
             }
-            $order->cancellation_reason=$request->reason;
-            $order->canceled_by='store';
+            if ($request->status == 'canceled') {
+                $order->cancellation_reason=$request->reason;
+                $order->canceled_by='store';
+                if (in_array($order->payment_status, ['paid', 'partially_paid'], true) && $order->payment_method !== 'cash_on_delivery') {
+                    OrderLogic::refund_before_delivered($order);
+                }
+            }
         } else if ($order->order_type != 'parcel' && in_array($request->status, ['handover', 'picked_up']) ) {
             Helpers::sendOrderDeliveryVerificationOtp($order);
         }

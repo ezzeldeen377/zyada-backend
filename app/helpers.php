@@ -118,11 +118,16 @@ if (! function_exists('order_place')) {
         if (($data->attribute ?? null) === 'pending_order') {
             $pending = \App\Models\PendingOrderCheckout::find($data->attribute_id);
             if ($pending) {
-                app(\App\Services\PendingOrderService::class)->createOrderFromPending(
+                $createdOrder = app(\App\Services\PendingOrderService::class)->createOrderFromPending(
                     $pending,
                     (string) $data->payment_method,
                     $data->transaction_ref ?? $data->transaction_id ?? null
                 );
+                if ($createdOrder && ! empty($data->telr_split_id)) {
+                    $createdOrder->telr_split_applied = true;
+                    $createdOrder->telr_split_vendor_amount = $data->telr_split_vendor_amount;
+                    $createdOrder->save();
+                }
             }
             return;
         }
@@ -135,6 +140,10 @@ if (! function_exists('order_place')) {
         // $order->transaction_reference=$data->transaction_ref;
         $order->payment_status='paid';
         $order->confirmed=now();
+        if (! empty($data->telr_split_id)) {
+            $order->telr_split_applied = true;
+            $order->telr_split_vendor_amount = $data->telr_split_vendor_amount;
+        }
         $order->save();
 
 

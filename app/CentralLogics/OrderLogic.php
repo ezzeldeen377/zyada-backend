@@ -455,6 +455,12 @@ class OrderLogic
             $refund_amount = max(0, $order->order_amount - ($order->digital_payment_fee ?? 0));
             $adminWallet->digital_received = $adminWallet->digital_received - $refund_amount;
             $adminWallet->save();
+            if ((bool) ($order->telr_split_applied ?? false)) {
+                app(\App\Services\TelrSubMerchantDebitService::class)->debitForCancelledOrRefundedOrder(
+                    $order,
+                    \App\Models\TelrAccountDebit::TRIGGER_ORDER_CANCEL
+                );
+            }
             if (BusinessSetting::where('key', 'wallet_add_refund')->first()->value == 1 && $order->is_guest  == 0) {
                 CustomerLogic::create_wallet_transaction($order->user_id, $refund_amount, 'order_refund', $order->id);
             }
@@ -462,6 +468,12 @@ class OrderLogic
 
             $adminWallet->digital_received = $adminWallet->digital_received - $order->partially_paid_amount;
             $adminWallet->save();
+            if ((bool) ($order->telr_split_applied ?? false)) {
+                app(\App\Services\TelrSubMerchantDebitService::class)->debitForCancelledOrRefundedOrder(
+                    $order,
+                    \App\Models\TelrAccountDebit::TRIGGER_ORDER_CANCEL
+                );
+            }
             if (BusinessSetting::where('key', 'wallet_add_refund')->first()->value == 1  &&  $order->is_guest  == 0) {
                 CustomerLogic::create_wallet_transaction($order->user_id, $order->partially_paid_amount, 'order_refund', $order->id);
             }
@@ -528,6 +540,13 @@ class OrderLogic
             $adminWallet->save();
             $vendorWallet->save();
             DB::commit();
+
+            if ((bool) ($order->telr_split_applied ?? false) && $order->payment_method !== 'cash_on_delivery') {
+                app(\App\Services\TelrSubMerchantDebitService::class)->debitForCancelledOrRefundedOrder(
+                    $order,
+                    \App\Models\TelrAccountDebit::TRIGGER_ORDER_REFUND
+                );
+            }
         } catch (\Exception $e) {
             DB::rollBack();
             info($e->getMessage());

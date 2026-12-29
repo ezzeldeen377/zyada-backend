@@ -15,5 +15,15 @@ class PaymentRequest extends Model
 
     protected $fillable = [
         'transaction_id',
+        'telr_split_id',
+        'telr_split_platform_amount',
+        'telr_split_vendor_amount',
+        'telr_split_payload',
+    ];
+
+    protected $casts = [
+        'telr_split_platform_amount' => 'float',
+        'telr_split_vendor_amount' => 'float',
+        'telr_split_payload' => 'array',
     ];
 }

@@ -36,6 +36,13 @@ class TelrMobileCheckout
                 return null;
             }
 
+            $store = $order->store_id ? Store::find($order->store_id) : null;
+            if (TelrAccountsApiService::shouldAttachCheckoutSplits($store) && ! TelrAccountsApiService::shouldUseMobileSdkForSplits()) {
+                // Telr /api/v1/orders does not declare splits in its OpenAPI schema;
+                // fall back to hosted /payment-mobile (order.json) so checkout splits always apply.
+                return null;
+            }
+
             $customer = $this->customerData($order);
             if (! $customer['email']) {
                 return null;
@@ -79,10 +86,14 @@ class TelrMobileCheckout
                 $billing['phone'] = substr($customer['phone'], 0, 25);
             }
 
-            $store = $order->store_id ? Store::find($order->store_id) : null;
             $platformFees = (float) ($order->digital_payment_fee ?? 0) + (float) ($order->additional_charge ?? 0);
-            $orderSubtotal = max(0, $amount - $platformFees);
-            $splits = TelrPaymentService::buildVendorSplits($store, $orderSubtotal, $platformFees, $amount);
+            $nonCommissionable = $platformFees
+                + (float) ($order->total_tax_amount ?? 0)
+                + (float) ($order->delivery_charge ?? 0)
+                + (float) ($order->extra_packaging_amount ?? 0)
+                + (float) ($order->dm_tips ?? 0);
+            $splitData = TelrPaymentService::calculateVendorSplit($store, max(0, $amount - $nonCommissionable), $platformFees, $amount);
+            $splits = $splitData['splits'] ?? [];
 
             $response = $service->createMobileOrder($payment, $billing, route('telr.webhook'), $splits);
 
@@ -91,9 +102,19 @@ class TelrMobileCheckout
                 return null;
             }
 
+            $updateData = [];
             $ref = data_get($response, 'ref');
             if (is_string($ref) && $ref !== '') {
-                $payment->update(['transaction_id' => $ref]);
+                $updateData['transaction_id'] = $ref;
+            }
+            if ($splitData !== null) {
+                $updateData['telr_split_id'] = (string) $splitData['split_id'];
+                $updateData['telr_split_platform_amount'] = $splitData['platform_amount'];
+                $updateData['telr_split_vendor_amount'] = $splitData['vendor_amount'];
+                $updateData['telr_split_payload'] = $splitData['splits'];
+            }
+            if (! empty($updateData)) {
+                $payment->update($updateData);
             }
 
             return $links;
@@ -117,6 +138,12 @@ class TelrMobileCheckout
 
             $amount = (float) $pending->order_amount - (float) $pending->partially_paid_amount;
             if ($amount <= 0) {
+                return null;
+            }
+
+            $store = $pending->store_id ? Store::find($pending->store_id) : null;
+            if (TelrAccountsApiService::shouldAttachCheckoutSplits($store) && ! TelrAccountsApiService::shouldUseMobileSdkForSplits()) {
+                // Fall back to hosted /payment-mobile (order.json) so Telr splits execute reliably.
                 return null;
             }
 
@@ -180,10 +207,14 @@ class TelrMobileCheckout
                 $billing['phone'] = substr($customer['phone'], 0, 25);
             }
 
-            $store = $pending->store_id ? Store::find($pending->store_id) : null;
             $platformFees = (float) ($pending->digital_payment_fee ?? 0) + (float) ($orderAttributes['additional_charge'] ?? 0);
-            $orderSubtotal = max(0, $amount - $platformFees);
-            $splits = TelrPaymentService::buildVendorSplits($store, $orderSubtotal, $platformFees, $amount);
+            $nonCommissionable = $platformFees
+                + (float) ($orderAttributes['total_tax_amount'] ?? 0)
+                + (float) ($orderAttributes['delivery_charge'] ?? 0)
+                + (float) ($orderAttributes['extra_packaging_amount'] ?? 0)
+                + (float) ($orderAttributes['dm_tips'] ?? 0);
+            $splitData = TelrPaymentService::calculateVendorSplit($store, max(0, $amount - $nonCommissionable), $platformFees, $amount);
+            $splits = $splitData['splits'] ?? [];
 
             $response = $service->createMobileOrder($payment, $billing, route('telr.webhook'), $splits);
 
@@ -192,9 +223,19 @@ class TelrMobileCheckout
                 return null;
             }
 
+            $updateData = [];
             $ref = data_get($response, 'ref');
             if (is_string($ref) && $ref !== '') {
-                $payment->update(['transaction_id' => $ref]);
+                $updateData['transaction_id'] = $ref;
+            }
+            if ($splitData !== null) {
+                $updateData['telr_split_id'] = (string) $splitData['split_id'];
+                $updateData['telr_split_platform_amount'] = $splitData['platform_amount'];
+                $updateData['telr_split_vendor_amount'] = $splitData['vendor_amount'];
+                $updateData['telr_split_payload'] = $splitData['splits'];
+            }
+            if (! empty($updateData)) {
+                $payment->update($updateData);
             }
 
             return $links;

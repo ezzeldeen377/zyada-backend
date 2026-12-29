@@ -728,6 +728,8 @@ Route::group(['namespace' => 'Admin', 'as' => 'admin.'], function () {
                 Route::get('/', 'TelrPayoutController@index')->name('index');
                 Route::post('{payout}/reverify', 'TelrPayoutController@reverify')->name('reverify');
                 Route::post('sync', 'TelrPayoutController@sync')->name('sync');
+                Route::post('debit', 'TelrPayoutController@debit')->name('debit');
+                Route::post('debit/{debit}/retry', 'TelrPayoutController@retryDebit')->name('debit-retry');
             });
             Route::group(['prefix' => 'report', 'as' => 'report.', 'middleware' => ['module:report']], function () {
                 Route::get('order', 'ReportController@order_index')->name('order');

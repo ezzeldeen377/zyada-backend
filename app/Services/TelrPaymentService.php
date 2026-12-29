@@ -152,13 +152,15 @@ class TelrPaymentService
     }
 
     /**
-     * Build Telr Split Payments array per docs.telr.com when global + store auto-payout is active.
+     * Calculate Telr Split Payments breakdown per docs.telr.com/reference/multi-split-payments.
      * Primary merchant (id: 0) retains platform commission & fees; sub-merchant receives remaining.
+     *
+     * @return array{split_id: int, platform_amount: float, vendor_amount: float, splits: array<int, array<string, mixed>>}|null
      */
-    public static function buildVendorSplits(?Store $store, float $orderSubtotal, float $platformFees, float $totalPaymentAmount): array
+    public static function calculateVendorSplit(?Store $store, float $orderSubtotal, float $platformFees, float $totalPaymentAmount): ?array
     {
         if (! TelrAccountsApiService::shouldAttachCheckoutSplits($store) || $totalPaymentAmount <= 0) {
-            return [];
+            return null;
         }
 
         $commissionPct = $store->comission !== null
@@ -170,23 +172,42 @@ class TelrPaymentService
             : round(max(0, $orderSubtotal) * ($commissionPct / 100), 2);
 
         $platformShare = round(max(0, $commissionAmount + max(0, $platformFees)), 2);
+        $roundedTotal = round($totalPaymentAmount, 2);
 
         // Telr blocks flat splits >= total transaction value
-        if ($platformShare >= round($totalPaymentAmount, 2)) {
-            return [];
+        if ($platformShare >= $roundedTotal) {
+            return null;
         }
 
         $splitId = (int) $store->telr_split_id;
+        $vendorShare = round(max(0, $roundedTotal - $platformShare), 2);
+
         if ($platformShare <= 0) {
-            return [
+            $splits = [
                 ['id' => $splitId, 'type' => 'percentage', 'value' => '100'],
+            ];
+        } else {
+            $splits = [
+                ['id' => 0, 'type' => 'flat', 'value' => number_format($platformShare, 2, '.', '')],
+                ['id' => $splitId, 'type' => 'remaining'],
             ];
         }
 
         return [
-            ['id' => 0, 'type' => 'flat', 'value' => number_format($platformShare, 2, '.', '')],
-            ['id' => $splitId, 'type' => 'remaining'],
+            'split_id' => $splitId,
+            'platform_amount' => $platformShare,
+            'vendor_amount' => $vendorShare,
+            'splits' => $splits,
         ];
+    }
+
+    /**
+     * Build Telr Split Payments array per docs.telr.com when global + store auto-payout is active.
+     * Primary merchant (id: 0) retains platform commission & fees; sub-merchant receives remaining.
+     */
+    public static function buildVendorSplits(?Store $store, float $orderSubtotal, float $platformFees, float $totalPaymentAmount): array
+    {
+        return self::calculateVendorSplit($store, $orderSubtotal, $platformFees, $totalPaymentAmount)['splits'] ?? [];
     }
 
     public static function extractMobileLinks(array $response): ?array
