@@ -14,6 +14,8 @@ class TelrPaymentService
 {
     private const ENDPOINT = 'https://secure.telr.com/gateway/order.json';
 
+    private const REMOTE_ENDPOINT = 'https://secure.telr.com/gateway/remote.xml';
+
     private const MOBILE_ENDPOINT = 'https://secure.telr.com/api/v1/orders';
 
     private const WEBHOOK_FIELDS = [
@@ -249,6 +251,126 @@ class TelrPaymentService
         }
 
         return new self(array_merge($values, ['mode' => $mode]));
+    }
+
+    /**
+     * Build Telr Remote API XML payload for a follow-up card refund transaction.
+     *
+     * @see https://docs.telr.com/reference/transaction-types
+     */
+    public function buildRefundXml(string $originalTranRef, float $amount, string $currency = 'AED'): string
+    {
+        $storeId = htmlspecialchars($this->required('store_id'), ENT_XML1, 'UTF-8');
+        $key = htmlspecialchars($this->remoteApiKey(), ENT_XML1, 'UTF-8');
+        $ref = htmlspecialchars(trim($originalTranRef), ENT_XML1, 'UTF-8');
+        $curr = htmlspecialchars(strtoupper(trim($currency ?: 'AED')), ENT_XML1, 'UTF-8');
+        $formattedAmount = number_format(round($amount, 2), 2, '.', '');
+        $test = ($this->config['mode'] ?? 'live') === 'test' ? '1' : '0';
+
+        return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+            . "<remote>\n"
+            . "    <store>{$storeId}</store>\n"
+            . "    <key>{$key}</key>\n"
+            . "    <tran>\n"
+            . "        <type>refund</type>\n"
+            . "        <class>ecom</class>\n"
+            . "        <currency>{$curr}</currency>\n"
+            . "        <amount>{$formattedAmount}</amount>\n"
+            . "        <ref>{$ref}</ref>\n"
+            . "        <test>{$test}</test>\n"
+            . "    </tran>\n"
+            . "</remote>";
+    }
+
+    /**
+     * Execute a card refund via Telr's Remote XML API (POST https://secure.telr.com/gateway/remote.xml).
+     *
+     * @return array{success: bool, status: string, tranref: ?string, message: string, raw: string}
+     */
+    public function refundTransaction(string $originalTranRef, float $amount, string $currency = 'AED'): array
+    {
+        $originalTranRef = trim($originalTranRef);
+        if ($originalTranRef === '') {
+            return [
+                'success' => false,
+                'status' => 'E',
+                'tranref' => null,
+                'message' => 'Missing original Telr transaction reference.',
+                'raw' => '',
+            ];
+        }
+
+        if (round($amount, 2) <= 0) {
+            return [
+                'success' => false,
+                'status' => 'E',
+                'tranref' => null,
+                'message' => 'Refund amount must be greater than zero.',
+                'raw' => '',
+            ];
+        }
+
+        $xmlPayload = $this->buildRefundXml($originalTranRef, $amount, $currency);
+
+        /** @var Response $response */
+        $response = Http::withHeaders(['Content-Type' => 'application/xml; charset=UTF-8'])
+            ->withBody($xmlPayload, 'application/xml')
+            ->timeout(20)
+            ->post(self::REMOTE_ENDPOINT);
+
+        $raw = (string) $response->body();
+        if (! $response->successful() || trim($raw) === '') {
+            return [
+                'success' => false,
+                'status' => 'E',
+                'tranref' => null,
+                'message' => 'Telr Remote Refund HTTP error (' . $response->status() . ')',
+                'raw' => $raw,
+            ];
+        }
+
+        return $this->parseRemoteXmlResponse($raw);
+    }
+
+    /**
+     * @return array{success: bool, status: string, tranref: ?string, message: string, raw: string}
+     */
+    public function parseRemoteXmlResponse(string $xmlBody): array
+    {
+        $prev = libxml_use_internal_errors(true);
+        $xml = simplexml_load_string($xmlBody);
+        libxml_clear_errors();
+        libxml_use_internal_errors($prev);
+
+        if ($xml === false) {
+            return [
+                'success' => false,
+                'status' => 'E',
+                'tranref' => null,
+                'message' => 'Invalid XML response from Telr Remote API.',
+                'raw' => $xmlBody,
+            ];
+        }
+
+        $status = strtoupper(trim((string) ($xml->auth->status ?? $xml->status ?? 'E')));
+        $tranRef = trim((string) ($xml->auth->tranref ?? $xml->tranref ?? '')) ?: null;
+        $message = trim((string) ($xml->auth->message ?? $xml->error->message ?? $xml->message ?? ''));
+        $success = in_array($status, ['A', 'H'], true);
+
+        return [
+            'success' => $success,
+            'status' => $status,
+            'tranref' => $tranRef,
+            'message' => $message !== '' ? $message : ($success ? 'Authorised' : 'Refund declined by Telr.'),
+            'raw' => $xmlBody,
+        ];
+    }
+
+    private function remoteApiKey(): string
+    {
+        $key = trim((string) ($this->config['remote_api_key'] ?? ''));
+
+        return $key !== '' ? $key : $this->required('authkey');
     }
 
     private function mobileApiKey(): string

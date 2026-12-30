@@ -293,6 +293,15 @@
                                                    value="">
                                         </div>
                                     @endif
+                                    @if(!array_key_exists('remote_api_key', $telrLiveVals))
+                                        <div class="form-floating mb-2">
+                                            <label for="{{$payment_key}}-remote_api_key" class="form-label">Remote API Key (Card Refunds)</label>
+                                            <input id="{{$payment_key}}-remote_api_key" type="text" class="form-control"
+                                                   name="remote_api_key"
+                                                   placeholder="Telr Remote API Auth Key for automatic card refunds"
+                                                   value="">
+                                        </div>
+                                    @endif
                                     <div class="form-floating mb-2">
                                         <label for="Telr_Webhook_Url" class="form-label">{{translate('Telr Webhook URL')}}</label>
                                         <input id="Telr_Webhook_Url" type="text"

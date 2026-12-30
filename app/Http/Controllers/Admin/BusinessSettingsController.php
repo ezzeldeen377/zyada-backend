@@ -1328,6 +1328,7 @@ class BusinessSettingsController extends Controller
                 'webhook_secret' => 'required_if:status,1|string|max:255',
                 'panels' => 'nullable|string|max:255',
                 'mobile_api_key' => 'nullable|string|max:255',
+                'remote_api_key' => 'nullable|string|max:255',
                 'merchant_id' => 'nullable|integer|min:1',
                 'service_api_key' => 'nullable|string|max:255',
                 'payout_webhook_secret' => 'nullable|string|max:255',

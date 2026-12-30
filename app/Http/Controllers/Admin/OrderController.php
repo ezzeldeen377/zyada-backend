@@ -486,20 +486,47 @@ class OrderController extends Controller
                 );
             }
             $refund_method = $request->refund_method  ?? 'manual';
+            $admin_note = $request->admin_note ?? null;
             $wallet_status = BusinessSetting::where('key', 'wallet_status')->first()->value;
             $refund_to_wallet = BusinessSetting::where('key', 'wallet_add_refund')->first()->value;
+            $refund_amount = max(0, round($order->order_amount - ($order->digital_payment_fee ?? 0) - $order->delivery_charge - $order->dm_tips, config('round_up_to_digit')));
+
             if ($order->payment_status == "paid" && $wallet_status == 1 && $refund_to_wallet == 1 && $order->is_guest == 0) {
-                $refund_amount = max(0, round($order->order_amount - ($order->digital_payment_fee ?? 0) - $order->delivery_charge - $order->dm_tips, config('round_up_to_digit')));
                 CustomerLogic::create_wallet_transaction($order->user_id, $refund_amount, 'order_refund', $order->id);
                 Toastr::info(translate('Refunded amount added to customer wallet'));
                 $refund_method = 'wallet';
+            } elseif ($order->payment_status == "paid" && $order->payment_method === 'telr' && !empty($order->transaction_reference)) {
+                $telrService = \App\Services\TelrPaymentService::fromAddonSettings();
+                $currency = strtoupper((string) (BusinessSetting::where('key', 'currency')->value('value') ?: 'AED'));
+                if ($telrService && $refund_amount > 0) {
+                    $telrResult = $telrService->refundTransaction((string) $order->transaction_reference, $refund_amount, $currency);
+                    if ($telrResult['success']) {
+                        $refund_method = 'telr_card';
+                        $refNote = 'Telr Card Refund Ref: ' . ($telrResult['tranref'] ?? 'N/A') . ' (' . $telrResult['message'] . ')';
+                        $admin_note = $admin_note ? ($admin_note . ' | ' . $refNote) : $refNote;
+                        Toastr::success(sprintf(
+                            'Refunded %.2f %s to customer card via Telr (Ref: %s).',
+                            $refund_amount,
+                            $currency,
+                            $telrResult['tranref'] ?? 'N/A'
+                        ));
+                    } else {
+                        $refund_method = 'manual';
+                        $errNote = 'Telr Card Refund Failed [' . $telrResult['status'] . ']: ' . $telrResult['message'];
+                        $admin_note = $admin_note ? ($admin_note . ' | ' . $errNote) : $errNote;
+                        Toastr::warning($errNote . ' — Please manage the card refund manually in Telr.');
+                    }
+                } else {
+                    Toastr::warning(translate('Customer Wallet Refund is not active.Plase Manage the Refund Amount Manually'));
+                    $refund_method = $request->refund_method  ?? 'manual';
+                }
             } else {
                 Toastr::warning(translate('Customer Wallet Refund is not active.Plase Manage the Refund Amount Manually'));
                 $refund_method = $request->refund_method  ?? 'manual';
             }
             Refund::where('order_id', $order->id)->update([
                 'order_status' => 'refunded',
-                'admin_note' => $request->admin_note ?? null,
+                'admin_note' => $admin_note,
                 'refund_status' => 'approved',
                 'refund_method' => $refund_method,
             ]);

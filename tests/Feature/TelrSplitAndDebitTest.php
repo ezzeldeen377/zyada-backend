@@ -346,4 +346,43 @@ class TelrSplitAndDebitTest extends TestCase
         $this->assertNull($service->debitForCancelledOrRefundedOrder($order));
         Http::assertNothingSent();
     }
+
+    public function test_telr_remote_xml_card_refund_succeeds_and_handles_decline(): void
+    {
+        Http::fake([
+            'https://secure.telr.com/gateway/remote.xml' => Http::sequence()
+                ->push('<?xml version="1.0" encoding="UTF-8"?><remote><auth><status>A</status><tranref>030142099999</tranref><message>Authorised</message></auth></remote>', 200)
+                ->push('<?xml version="1.0" encoding="UTF-8"?><remote><auth><status>D</status><message>Remote API not enabled</message></auth></remote>', 200),
+        ]);
+
+        $service = new TelrPaymentService([
+            'store_id' => '36034',
+            'authkey' => 'hosted-key',
+            'remote_api_key' => 'remote-secret-key',
+            'mode' => 'test',
+        ]);
+
+        $ok = $service->refundTransaction('030142095064', 52.0, 'AED');
+        $this->assertTrue($ok['success']);
+        $this->assertSame('A', $ok['status']);
+        $this->assertSame('030142099999', $ok['tranref']);
+        $this->assertSame('Authorised', $ok['message']);
+
+        Http::assertSent(function ($request) {
+            $body = $request->body();
+
+            return $request->url() === 'https://secure.telr.com/gateway/remote.xml'
+                && str_contains($body, '<store>36034</store>')
+                && str_contains($body, '<key>remote-secret-key</key>')
+                && str_contains($body, '<type>refund</type>')
+                && str_contains($body, '<amount>52.00</amount>')
+                && str_contains($body, '<ref>030142095064</ref>')
+                && str_contains($body, '<test>1</test>');
+        });
+
+        $declined = $service->refundTransaction('030142095064', 52.0, 'AED');
+        $this->assertFalse($declined['success']);
+        $this->assertSame('D', $declined['status']);
+        $this->assertSame('Remote API not enabled', $declined['message']);
+    }
 }
