@@ -451,6 +451,8 @@ class OrderLogic
         if ($order->payment_method == 'cash_on_delivery') {
             return false;
         }
+        $walletAddRefund = (string) (BusinessSetting::where('key', 'wallet_add_refund')->value('value') ?? '0') === '1';
+
         if (($order->payment_status == "paid")) {
             $refund_amount = max(0, $order->order_amount - ($order->digital_payment_fee ?? 0));
             $adminWallet->digital_received = $adminWallet->digital_received - $refund_amount;
@@ -461,7 +463,7 @@ class OrderLogic
                     \App\Models\TelrAccountDebit::TRIGGER_ORDER_CANCEL
                 );
             }
-            if (BusinessSetting::where('key', 'wallet_add_refund')->first()->value == 1 && $order->is_guest  == 0) {
+            if ($walletAddRefund && $order->is_guest == 0) {
                 CustomerLogic::create_wallet_transaction($order->user_id, $refund_amount, 'order_refund', $order->id);
             }
         } elseif (($order->payment_status == "partially_paid")) {
@@ -474,7 +476,7 @@ class OrderLogic
                     \App\Models\TelrAccountDebit::TRIGGER_ORDER_CANCEL
                 );
             }
-            if (BusinessSetting::where('key', 'wallet_add_refund')->first()->value == 1  &&  $order->is_guest  == 0) {
+            if ($walletAddRefund && $order->is_guest == 0) {
                 CustomerLogic::create_wallet_transaction($order->user_id, $order->partially_paid_amount, 'order_refund', $order->id);
             }
         }
@@ -518,7 +520,7 @@ class OrderLogic
                 $refund_amount = $refund_amount - $order->partially_paid_amount;
             }
             if ($received_by == 'admin') {
-                if ($order->delivery_man_id && $order->payment_method != "cash_on_delivery") {
+                if ($order->payment_method != "cash_on_delivery") {
                     $adminWallet->digital_received = $adminWallet->digital_received - $refund_amount;
                 } else {
                     $adminWallet->manual_received = $adminWallet->manual_received - $refund_amount;

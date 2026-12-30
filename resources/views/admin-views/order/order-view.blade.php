@@ -1068,6 +1068,37 @@
             </div>
 
             <div class="col-lg-4 order-print-area-right">
+                @if ((bool) ($order->telr_split_applied ?? false))
+                    @php($latestTelrDebit = \App\Models\TelrAccountDebit::where('order_id', $order->id)->latest()->first())
+                    <div class="card mb-3 border-success">
+                        <div class="card-header d-flex justify-content-between align-items-center">
+                            <h5 class="card-title mb-0">Telr Split Payment</h5>
+                            <span class="badge badge-soft-success">Split Applied</span>
+                        </div>
+                        <div class="card-body py-3">
+                            <div class="d-flex justify-content-between mb-2">
+                                <span class="text-muted">Vendor Split Share:</span>
+                                <strong>{{ \App\CentralLogics\Helpers::format_currency((float) ($order->telr_split_vendor_amount ?? 0)) }}</strong>
+                            </div>
+                            @if ($latestTelrDebit)
+                                <div class="d-flex justify-content-between align-items-center mb-2">
+                                    <span class="text-muted">Sub-Merchant Debit:</span>
+                                    <span class="badge badge-soft-{{ $latestTelrDebit->status === 'succeeded' ? 'success' : ($latestTelrDebit->status === 'pending' ? 'warning' : 'danger') }}">
+                                        {{ ucfirst($latestTelrDebit->status) }} ({{ number_format($latestTelrDebit->amount, 2) }} {{ $latestTelrDebit->currency }})
+                                    </span>
+                                </div>
+                                @if ($latestTelrDebit->status === 'failed' && $latestTelrDebit->error_message)
+                                    <small class="text-danger d-block mb-2">{{ $latestTelrDebit->error_message }}</small>
+                                @endif
+                                <a href="{{ route('admin.transactions.telr-payouts.index', ['tab' => 'debits']) }}" class="btn btn-sm btn-outline-primary w-100">
+                                    View in Sub-Merchant Debit Ledger
+                                </a>
+                            @elseif (in_array($order->order_status, ['canceled', 'refunded']))
+                                <small class="text-muted d-block">No Telr sub-merchant debit recorded for this order.</small>
+                            @endif
+                        </div>
+                    </div>
+                @endif
                 @if ($order->order_status == 'canceled')
 
                     <div class="card mb-3">

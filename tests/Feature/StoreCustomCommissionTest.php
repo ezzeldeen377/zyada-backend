@@ -10,9 +10,13 @@ use App\Models\Order;
 use App\Models\OrderTransaction;
 use App\Models\Store;
 use App\Models\StoreWallet;
+use App\Models\TelrAccountDebit;
 use App\Models\Vendor;
+use App\Services\TelrAccountsApiService;
 use App\Services\TelrPaymentService;
+use App\Services\TelrSubMerchantDebitService;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
@@ -151,6 +155,31 @@ class StoreCustomCommissionTest extends TestCase
             $table->string('free_delivery_by')->nullable();
             $table->string('coupon_created_by')->nullable();
             $table->string('discount_on_product_by')->nullable();
+            $table->boolean('telr_split_applied')->default(false);
+            $table->decimal('telr_split_vendor_amount', 24, 3)->nullable();
+            $table->timestamps();
+        });
+
+        Schema::create('telr_account_debits', function (Blueprint $table) {
+            $table->id();
+            $table->string('idempotency_key', 128)->unique();
+            $table->unsignedBigInteger('order_id')->nullable();
+            $table->unsignedBigInteger('store_id')->nullable();
+            $table->unsignedBigInteger('vendor_id')->nullable();
+            $table->string('telr_account_id', 64);
+            $table->decimal('amount', 24, 3);
+            $table->string('currency', 10)->default('AED');
+            $table->string('notes', 255)->nullable();
+            $table->string('trigger_type', 32)->default('manual_admin');
+            $table->string('status', 32)->default('pending');
+            $table->string('credit_account_id', 64)->nullable();
+            $table->decimal('credit_balance_after', 24, 3)->nullable();
+            $table->decimal('debit_balance_after', 24, 3)->nullable();
+            $table->string('error_code', 64)->nullable();
+            $table->text('error_message')->nullable();
+            $table->longText('raw_response')->nullable();
+            $table->unsignedBigInteger('initiated_by_admin_id')->nullable();
+            $table->timestamp('debited_at')->nullable();
             $table->timestamps();
         });
 
@@ -334,5 +363,60 @@ class StoreCustomCommissionTest extends TestCase
         $this->assertEquals(0.0, (float) $tx->commission_percentage);
         $this->assertEquals(0.0, (float) $tx->admin_commission);
         $this->assertEquals(200.0, (float) $tx->store_amount);
+    }
+
+    public function test_refund_delivered_split_order_reverses_wallets_and_debits_telr_submerchant(): void
+    {
+        $store = $this->createStoreWithCommission(10.0);
+
+        $order = new Order();
+        $order->store_id = $store->id;
+        $order->order_type = 'take_away';
+        $order->order_status = 'delivered';
+        $order->payment_method = 'telr';
+        $order->payment_status = 'paid';
+        $order->order_amount = 102.5;
+        $order->digital_payment_fee = 2.5;
+        $order->telr_split_applied = true;
+        $order->telr_split_vendor_amount = 90.0;
+        $order->save();
+
+        // 1. Delivery creates transaction (10% of 100 = 10 + 2.5 fee = 12.5 admin, 90.0 store)
+        $this->assertTrue(OrderLogic::create_transaction($order->fresh(), 'admin'));
+        $this->assertEquals(90.0, (float) StoreWallet::where('vendor_id', $store->vendor_id)->first()->total_earning);
+        $this->assertEquals(12.5, (float) AdminWallet::first()->total_commission_earning);
+        $this->assertEquals(102.5, (float) AdminWallet::first()->digital_received);
+
+        // 2. Bind fake Telr Debit API and execute refund_order()
+        Http::fake([
+            'https://secure.telr.com/api/v1/accounts/32423/debit' => Http::response([
+                'credit' => ['accountId' => 23422, 'balance' => 1090.0],
+                'debit' => ['accountId' => 32423, 'balance' => 10.0],
+            ], 201),
+        ]);
+        $this->app->instance(
+            TelrSubMerchantDebitService::class,
+            new TelrSubMerchantDebitService(new TelrAccountsApiService([
+                'merchant_id' => '36034',
+                'service_api_key' => 'secret-key',
+            ]))
+        );
+
+        $this->assertTrue(OrderLogic::refund_order($order->fresh()));
+
+        // 3. Verify wallets & transaction reversed cleanly (digital_received, NOT manual_received!)
+        $tx = OrderTransaction::where('order_id', $order->id)->firstOrFail();
+        $this->assertSame('refunded_without_delivery_charge', $tx->status);
+        $this->assertEquals(0.0, (float) StoreWallet::where('vendor_id', $store->vendor_id)->first()->total_earning);
+        $this->assertEquals(0.0, (float) AdminWallet::first()->total_commission_earning);
+        $this->assertEquals(2.5, (float) AdminWallet::first()->digital_received); // 102.5 - 100.0 refund
+        $this->assertEquals(0.0, (float) AdminWallet::first()->manual_received);
+
+        // 4. Verify Telr Sub-Merchant Debit API was called for exact 90.00 AED vendor split share
+        $debit = TelrAccountDebit::where('order_id', $order->id)->firstOrFail();
+        $this->assertSame(TelrAccountDebit::STATUS_SUCCEEDED, $debit->status);
+        $this->assertSame(TelrAccountDebit::TRIGGER_ORDER_REFUND, $debit->trigger_type);
+        $this->assertEquals(90.0, (float) $debit->amount);
+        $this->assertEquals(10.0, (float) $debit->debit_balance_after);
     }
 }

@@ -479,12 +479,17 @@ class OrderController extends Controller
                     Toastr::warning(translate('messages.faield_to_create_order_transaction'));
                     return back();
                 }
+            } elseif ((bool) ($order->telr_split_applied ?? false) && $order->payment_method !== 'cash_on_delivery') {
+                app(\App\Services\TelrSubMerchantDebitService::class)->debitForCancelledOrRefundedOrder(
+                    $order,
+                    \App\Models\TelrAccountDebit::TRIGGER_ORDER_REFUND
+                );
             }
             $refund_method = $request->refund_method  ?? 'manual';
             $wallet_status = BusinessSetting::where('key', 'wallet_status')->first()->value;
             $refund_to_wallet = BusinessSetting::where('key', 'wallet_add_refund')->first()->value;
-            if ($order->payment_status == "paid" && $wallet_status == 1 && $refund_to_wallet == 1) {
-                $refund_amount = round($order->order_amount - $order->delivery_charge - $order->dm_tips, config('round_up_to_digit'));
+            if ($order->payment_status == "paid" && $wallet_status == 1 && $refund_to_wallet == 1 && $order->is_guest == 0) {
+                $refund_amount = max(0, round($order->order_amount - ($order->digital_payment_fee ?? 0) - $order->delivery_charge - $order->dm_tips, config('round_up_to_digit')));
                 CustomerLogic::create_wallet_transaction($order->user_id, $refund_amount, 'order_refund', $order->id);
                 Toastr::info(translate('Refunded amount added to customer wallet'));
                 $refund_method = 'wallet';
@@ -567,10 +572,7 @@ class OrderController extends Controller
                 $dm->current_orders = $dm->current_orders > 1 ? $dm->current_orders - 1 : 0;
                 $dm->save();
             }
-            if($order->is_guest == 0){
-
-                OrderLogic::refund_before_delivered($order);
-            }
+            OrderLogic::refund_before_delivered($order);
         } else if ( $order->order_type != 'parcel' && in_array($request->order_status, ['picked_up']) ) {
             Helpers::sendOrderDeliveryVerificationOtp($order);
         }
