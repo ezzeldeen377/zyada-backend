@@ -191,6 +191,8 @@ class VendorController extends Controller
             },],
             'logo' => 'nullable|image|max:10240|mimes:'.IMAGE_FORMAT_FOR_VALIDATION,
             'cover_photo' => 'nullable|image|max:10240|mimes:'.IMAGE_FORMAT_FOR_VALIDATION,
+            'comission' => 'nullable|numeric|min:0|max:100',
+            'store_contract_pdf' => 'nullable|file|mimes:pdf|max:10240',
         ] + StoreRegistrationDocuments::validationRules(false), [
             'f_name.required' => translate('messages.first_name_is_required'),
             'name.0.required'=>translate('default_name_is_required'),
@@ -242,6 +244,27 @@ class VendorController extends Controller
         $store->tin_certificate_image = $request->has('tin_certificate_image') ? Helpers::update('store/', $store->tin_certificate_image, $extension, $request->file('tin_certificate_image')) : $store->tin_certificate_image;
         StoreRegistrationDocuments::save($store, $request, true);
 
+        // Admin-only per-store commission percentage (null = fallback to default 25%)
+        if ($request->hasAny(['comission', 'comission_section_present'])) {
+            $rawCommission = trim((string) $request->input('comission', ''));
+            $store->comission = $rawCommission === '' ? null : round((float) $rawCommission, 2);
+        }
+
+        // Admin-only custom signed contract PDF re-upload
+        $customContractUploaded = false;
+        if ($request->hasFile('store_contract_pdf')) {
+            $uploadedContract = Helpers::update(
+                'store/contracts/',
+                $store->store_contract_pdf,
+                'pdf',
+                $request->file('store_contract_pdf')
+            );
+            $store->store_contract_pdf = $uploadedContract;
+            $store->store_contract_accepted_at = now();
+            $store->store_contract_template_accepted = $uploadedContract;
+            $customContractUploaded = true;
+        }
+
         // Admin-only Telr Split & Weekly Auto-Payout linking (never editable by vendors)
         if ($request->hasAny(['telr_split_id', 'telr_account_id', 'telr_payout_section_present'])) {
             $newSplitId = trim((string) $request->input('telr_split_id', '')) ?: null;
@@ -264,7 +287,18 @@ class VendorController extends Controller
 
         $store->save();
 
-        if (!$store->store_contract_pdf || $request->filled('trade_license_number')) {
+        if ($customContractUploaded) {
+            $disk = Helpers::getDisk();
+            DB::table('storages')->updateOrInsert([
+                'data_type' => Store::class,
+                'data_id' => $store->id,
+                'key' => 'store_contract_pdf',
+            ], [
+                'value' => $disk,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        } elseif (!$store->store_contract_pdf || $request->filled('trade_license_number')) {
             try {
                 app(\App\Services\VendorContractService::class)->generate($store, $vendor);
             } catch (\Exception $contractEx) {

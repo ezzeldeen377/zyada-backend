@@ -216,7 +216,7 @@
                                         <li>
                                             <span><strong>{{ translate('messages.Commission_percentage') }}</strong></span>
                                             <span>:</span> &nbsp;
-                                            {{ $store->comission > 0 ? $store->comission : $admin_commission }} %
+                                            {{ $store->effectiveCommissionPercentage() }} %
                                         </li>
                                     @elseif ($store->store_business_model == 'subscription')
                                         <li>

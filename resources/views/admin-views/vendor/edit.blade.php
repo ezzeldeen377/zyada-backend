@@ -500,6 +500,47 @@
                 </div>
                 @include('admin-views.vendor.partials._registration_documents_form', ['store' => $store])
                 <div class="col-lg-12">
+                    @php($defaultAdminCommission = \App\Models\BusinessSetting::where('key', 'admin_commission')->value('value') ?? 25)
+                    @php($effectiveCommission = $store->effectiveCommissionPercentage())
+                    <div class="card">
+                        <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+                            <div class="d-flex align-items-center gap-2">
+                                <h5 class="card-title mb-0">Store Commission &amp; Contract (Admin Only)</h5>
+                                <span class="badge badge-soft-{{ $store->comission !== null ? 'info' : 'secondary' }}">
+                                    {{ $store->comission !== null ? 'Custom: ' . rtrim(rtrim(number_format($effectiveCommission, 2), '0'), '.') . '%' : 'Default: ' . rtrim(rtrim(number_format($effectiveCommission, 2), '0'), '.') . '%' }}
+                                </span>
+                            </div>
+                            @if($store->store_contract_pdf_full_url)
+                                <a href="{{ $store->store_contract_pdf_full_url }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-primary">
+                                    View / Download Current Contract PDF
+                                </a>
+                            @endif
+                        </div>
+                        <div class="card-body">
+                            <input type="hidden" name="comission_section_present" value="1">
+                            <div class="row g-3">
+                                <div class="col-md-5">
+                                    <label class="input-label" for="store_comission">Store Commission (%)</label>
+                                    <input type="number" id="store_comission" name="comission" class="form-control"
+                                           min="0" max="100" step="0.01"
+                                           value="{{ old('comission', $store->comission) }}"
+                                           placeholder="Default: {{ $defaultAdminCommission }}%">
+                                    <small class="text-muted">
+                                        Leave blank to use the platform default ({{ $defaultAdminCommission }}%). Custom percentage applies automatically to all new orders, Telr split payments, and reports for this store.
+                                    </small>
+                                </div>
+                                <div class="col-md-7">
+                                    <label class="input-label" for="store_contract_pdf">Re-upload Signed Store Contract (PDF)</label>
+                                    <input type="file" id="store_contract_pdf" name="store_contract_pdf" class="form-control" accept=".pdf">
+                                    <small class="text-muted">
+                                        Optional — upload a new signed PDF contract (max 10 MB) reflecting the updated commission terms. Replaces the existing contract PDF for this store.
+                                    </small>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-lg-12">
                     @php($telrSplitActive = \App\Services\TelrAccountsApiService::shouldAttachCheckoutSplits($store))
                     <div class="card">
                         <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">

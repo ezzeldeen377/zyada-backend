@@ -163,9 +163,7 @@ class TelrPaymentService
             return null;
         }
 
-        $commissionPct = $store->comission !== null
-            ? (float) $store->comission
-            : (float) (BusinessSetting::where('key', 'admin_commission')->value('value') ?? 0);
+        $commissionPct = $store->effectiveCommissionPercentage();
 
         $commissionAmount = $store->store_business_model === 'subscription'
             ? 0.0

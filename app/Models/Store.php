@@ -336,6 +336,17 @@ class Store extends Model
 
         return Helpers::get_full_url('store',$value,'public');
     }
+    public function effectiveCommissionPercentage(): float
+    {
+        if ($this->comission !== null) {
+            return (float) $this->comission;
+        }
+
+        $default = BusinessSetting::where('key', 'admin_commission')->value('value');
+
+        return ($default !== null && $default !== '') ? (float) $default : 25.0;
+    }
+
     public function getStoreContractPdfFullUrlAttribute(): ?string
     {
         $value = $this->store_contract_pdf;
