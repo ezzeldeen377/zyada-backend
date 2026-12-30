@@ -987,6 +987,66 @@ class VendorController extends Controller
             Toastr::success(translate('messages.Commission_updated'));
             return back();
         }
+        if ($request?->tab === 'commission_telr') {
+            $request->validate([
+                'comission' => 'nullable|numeric|min:0|max:100',
+                'store_contract_pdf' => 'nullable|file|mimes:pdf|max:10240',
+                'telr_split_id' => 'nullable|string|max:64',
+                'telr_account_id' => 'nullable|string|max:64',
+            ]);
+
+            $rawCommission = trim((string) $request->input('comission', ''));
+            $store->comission = $rawCommission === '' ? null : round((float) $rawCommission, 2);
+
+            $customContractUploaded = false;
+            if ($request->hasFile('store_contract_pdf')) {
+                $uploadedContract = Helpers::update(
+                    'store/contracts/',
+                    $store->store_contract_pdf,
+                    'pdf',
+                    $request->file('store_contract_pdf')
+                );
+                $store->store_contract_pdf = $uploadedContract;
+                $store->store_contract_accepted_at = now();
+                $store->store_contract_template_accepted = $uploadedContract;
+                $customContractUploaded = true;
+            }
+
+            $newSplitId = trim((string) $request->input('telr_split_id', '')) ?: null;
+            $newAccountId = trim((string) $request->input('telr_account_id', '')) ?: null;
+            $newEnabled = $request->boolean('telr_payout_enabled');
+
+            $telrChanged = $store->telr_split_id !== $newSplitId
+                || $store->telr_account_id !== $newAccountId
+                || (bool) $store->telr_payout_enabled !== $newEnabled;
+
+            $store->telr_split_id = $newSplitId;
+            $store->telr_account_id = $newAccountId;
+            $store->telr_payout_enabled = $newEnabled;
+
+            if ($telrChanged) {
+                $store->telr_linked_by_admin_id = auth('admin')->id();
+                $store->telr_linked_at = now();
+            }
+
+            $store->save();
+
+            if ($customContractUploaded) {
+                $disk = Helpers::getDisk();
+                DB::table('storages')->updateOrInsert([
+                    'data_type' => Store::class,
+                    'data_id' => $store->id,
+                    'key' => 'store_contract_pdf',
+                ], [
+                    'value' => $disk,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+            }
+
+            Toastr::success(translate('messages.store_settings_updated'));
+            return back();
+        }
         $request->validate([
             'minimum_order'=>'required',
             'minimum_delivery_time' => 'nullable|min:1|max:2',

@@ -337,6 +337,94 @@
                     </div>
                 </div>
             </div>
+
+            @php($defaultAdminCommission = \App\Models\BusinessSetting::where('key', 'admin_commission')->value('value') ?? 25)
+            @php($effectiveCommission = $store->effectiveCommissionPercentage())
+            @php($telrSplitActive = \App\Services\TelrAccountsApiService::shouldAttachCheckoutSplits($store))
+            <div class="card mt-3">
+                <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                        <h5 class="card-title mb-0">
+                            <span class="card-header-icon"><i class="tio-dollar-outlined"></i></span>
+                            <span class="p-md-1">Commission, Contract &amp; Telr Split Settings (Admin Only)</span>
+                        </h5>
+                        <span class="badge badge-soft-{{ $store->comission !== null ? 'info' : 'secondary' }}">
+                            {{ $store->comission !== null ? 'Commission: ' . rtrim(rtrim(number_format($effectiveCommission, 2), '0'), '.') . '%' : 'Default Commission: ' . rtrim(rtrim(number_format($effectiveCommission, 2), '0'), '.') . '%' }}
+                        </span>
+                        <span class="badge badge-soft-{{ $telrSplitActive ? 'success' : 'secondary' }}">
+                            {{ $telrSplitActive ? 'Telr Split Active' : 'Telr Split Inactive' }}
+                        </span>
+                    </div>
+                    @if($store->store_contract_pdf_full_url)
+                        <a href="{{ $store->store_contract_pdf_full_url }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-primary">
+                            View / Download Current Contract PDF
+                        </a>
+                    @endif
+                </div>
+                <div class="card-body">
+                    <form action="{{ route('admin.store.update-settings', [$store['id']]) }}" method="post" enctype="multipart/form-data">
+                        @csrf
+                        <input type="hidden" name="tab" value="commission_telr">
+                        <div class="row g-3">
+                            <div class="col-md-5">
+                                <label class="input-label" for="settings_store_comission">Store Commission (%)</label>
+                                <input type="number" id="settings_store_comission" name="comission" class="form-control"
+                                       min="0" max="100" step="0.01"
+                                       value="{{ old('comission', $store->comission) }}"
+                                       placeholder="Default: {{ $defaultAdminCommission }}%">
+                                <small class="text-muted">
+                                    Leave blank to use the platform default ({{ $defaultAdminCommission }}%). Applies to all new orders, Telr splits, and reports.
+                                </small>
+                            </div>
+                            <div class="col-md-7">
+                                <label class="input-label" for="settings_store_contract_pdf">Re-upload Signed Store Contract (PDF)</label>
+                                <input type="file" id="settings_store_contract_pdf" name="store_contract_pdf" class="form-control" accept=".pdf">
+                                <small class="text-muted">
+                                    Optional — upload a new signed PDF contract (max 10 MB) with the updated commission terms.
+                                </small>
+                            </div>
+
+                            <div class="col-12"><hr class="my-2"></div>
+
+                            <div class="col-md-4">
+                                <label class="input-label" for="settings_telr_split_id">Telr Split ID</label>
+                                <input type="text" id="settings_telr_split_id" name="telr_split_id" class="form-control"
+                                       value="{{ old('telr_split_id', $store->telr_split_id) }}"
+                                       placeholder="Live ID or Test: 1-100 / 1000-100000">
+                                <small class="text-muted">Test mode: 1–100 (flat) or multiples of 1000 up to 100000 (e.g. 80000 = 80%).</small>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="input-label" for="settings_telr_account_id">Telr Sub-Account / Merchant ID</label>
+                                <input type="text" id="settings_telr_account_id" name="telr_account_id" class="form-control"
+                                       value="{{ old('telr_account_id', $store->telr_account_id) }}"
+                                       placeholder="Sub-merchant Account ID from Telr">
+                                <small class="text-muted">Used for Telr Payout Verification &amp; Sub-Merchant Debit API.</small>
+                            </div>
+                            <div class="col-md-4 d-flex align-items-center">
+                                <label class="toggle-switch toggle-switch-sm d-flex align-items-center gap-2 mb-0 mt-3">
+                                    <input type="checkbox" class="toggle-switch-input" name="telr_payout_enabled" value="1"
+                                           {{ old('telr_payout_enabled', $store->telr_payout_enabled) ? 'checked' : '' }}>
+                                    <span class="toggle-switch-label"><span class="toggle-switch-indicator"></span></span>
+                                    <span class="ml-2">Enable Telr Split &amp; Auto-Payout</span>
+                                </label>
+                            </div>
+
+                            @if($store->telr_linked_at)
+                                <div class="col-12">
+                                    <small class="text-muted">Telr settings last updated by Admin #{{ $store->telr_linked_by_admin_id ?? '-' }} on {{ $store->telr_linked_at->format('Y-m-d H:i') }}</small>
+                                </div>
+                            @endif
+
+                            <div class="col-12">
+                                <div class="justify-content-end btn--container">
+                                    <button type="submit" class="btn btn--primary">{{ translate('save_changes') }}</button>
+                                </div>
+                            </div>
+                        </div>
+                    </form>
+                </div>
+            </div>
+
             @if (!config('module.'.$store->module->module_type)['always_open'])
             <div class="card mt-3">
                 <div class="card-header">
